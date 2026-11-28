@@ -30,16 +30,17 @@ _HEX_RE = re.compile(r"#[0-9a-fA-F]{6}")
 _DIM_MM_RE = re.compile(r'(width|height)="([0-9.]+)mm"')
 
 
-def recolor_kicad_svg(svg_text: str) -> str:
-    """Recolour a KiCad-exported SVG into Pin-Pointer's flat paper palette
-    and normalize root width/height from mm to user units (1:1 mm)."""
-    def _replace_hex(m: re.Match) -> str:
-        raw = m.group(0).lower()
-        return COLOR_MAP.get(raw, m.group(0))
-
-    recolored = _HEX_RE.sub(_replace_hex, svg_text)
-    recolored = _DIM_MM_RE.sub(r'\1="\2"', recolored, count=2)
-    return recolored
+def recolor_kicad_svg(svg_text: str, keep_kicad_colors: bool = True) -> str:
+    """Normalize KiCad-exported SVG root width/height from mm to user units (1:1 mm).
+    When keep_kicad_colors=True, preserves KiCad's authentic Eeschema palette."""
+    result = svg_text
+    if not keep_kicad_colors:
+        def _replace_hex(m: re.Match) -> str:
+            raw = m.group(0).lower()
+            return COLOR_MAP.get(raw, m.group(0))
+        result = _HEX_RE.sub(_replace_hex, result)
+    result = _DIM_MM_RE.sub(r'\1="\2"', result, count=2)
+    return result
 
 
 def compute_circuit_bbox_mm(

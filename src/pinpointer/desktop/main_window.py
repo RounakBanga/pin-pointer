@@ -21,6 +21,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QSplitter,
+    QStatusBar,
+    QToolBar,
+    QToolButton,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -121,69 +127,122 @@ class PinPointerWindow(QMainWindow):
                 QFontDatabase.addApplicationFont(str(ttf))
 
     def _build_ui(self) -> None:
+        self.setWindowTitle("Schematic Editor — Pin-Pointer")
+
+        # KiCad-style Menu Bar
+        menubar = self.menuBar()
+        m_file = menubar.addMenu("&File")
+        m_file.addAction("Open Schematic…\tCtrl+O", self._open_file_dialog)
+        m_file.addAction("Revert to Saved", lambda: self.current_path and self.load_file(self.current_path))
+        m_file.addSeparator()
+        m_file.addAction("Quit", self.close)
+
+        m_edit = menubar.addMenu("&Edit")
+        m_edit.addAction("Undo Last Apply\tCtrl+Z", self._undo_last)
+
+        m_view = menubar.addMenu("&View")
+        m_view.addAction("Zoom In", lambda: self.canvas.scale(1.2, 1.2))
+        m_view.addAction("Zoom Out", lambda: self.canvas.scale(1 / 1.2, 1 / 1.2))
+        m_view.addAction("Zoom to Fit\tF", lambda: self.canvas.fit_circuit())
+
+        m_tools = menubar.addMenu("&Tools")
+        m_tools.addAction("Toggle Evidence Counts (i)", lambda: self.card.toggle_evidence())
+
+        # KiCad-style Top Toolbar
+        tb = QToolBar("Main Toolbar", self)
+        tb.setMovable(False)
+        tb.setStyleSheet(
+            "QToolBar { background: #EFEFEF; border-bottom: 1px solid #C8C8C8; spacing: 4px; padding: 2px 6px; }"
+            "QToolButton { background: transparent; color: #1E1E1E; border: 1px solid transparent; border-radius: 3px; padding: 4px 7px; font-size: 11px; }"
+            "QToolButton:hover { background: #E0E0E0; border-color: #BDBDBD; }"
+        )
+        self.addToolBar(Qt.TopToolBarArea, tb)
+        for txt, cb in [
+            ("📂 Open", self._open_file_dialog),
+            ("↺ Revert", lambda: self.current_path and self.load_file(self.current_path)),
+            ("↶ Undo", self._undo_last),
+            ("🔍+ Zoom In", lambda: self.canvas.scale(1.2, 1.2)),
+            ("🔍− Zoom Out", lambda: self.canvas.scale(1 / 1.2, 1 / 1.2)),
+            ("⛶ Fit", lambda: self.canvas.fit_circuit()),
+        ]:
+            b = QToolButton(tb)
+            b.setText(txt)
+            b.clicked.connect(cb)
+            tb.addWidget(b)
+
+        spacer = QWidget(tb)
+        from PySide6.QtWidgets import QSizePolicy
+        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        tb.addWidget(spacer)
+
+        self._title_lbl = QLabel("No schematic", tb)
+        self._title_lbl.setStyleSheet("color: #444444; font-size: 11px; padding-right: 8px;")
+        tb.addWidget(self._title_lbl)
+
+        self._status_pill = QLabel("Warming up", tb)
+        self._status_pill.setStyleSheet(
+            "color: #A65E00; background: #FDF1DC; border-radius: 3px; padding: 2px 8px; "
+            "font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600;"
+        )
+        tb.addWidget(self._status_pill)
+        self._hud = tb
+
+        # Main workspace: Left Schematic Hierarchy/Chip Tree + Center Canvas + Right KiCad Tool Strip
         central = QWidget(self)
         self.setCentralWidget(central)
-        root_lay = QVBoxLayout(central)
-        root_lay.setContentsMargins(0, 0, 0, 0)
-        root_lay.setSpacing(0)
+        outer = QHBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        # Slim white top bar matching docs/design/mockup.jpg (52px, centered icon+label tools)
-        self._hud = QFrame(central)
-        self._hud.setFixedHeight(52)
-        self._hud.setStyleSheet(
-            "QFrame { background: #FFFFFF; border-bottom: 1px solid #CFC6B2; }"
+        splitter = QSplitter(Qt.Horizontal, central)
+        outer.addWidget(splitter, 1)
+
+        # Left KiCad-style Schematic Hierarchy / Anchor Chips Panel
+        self._tree = QTreeWidget(splitter)
+        self._tree.setHeaderLabel("Schematic Hierarchy")
+        self._tree.setMinimumWidth(190)
+        self._tree.setMaximumWidth(270)
+        self._tree.setStyleSheet(
+            "QTreeWidget { background: #F7F7F7; color: #1E1E1E; border: none; border-right: 1px solid #C8C8C8; font-size: 11px; }"
+            "QHeaderView::section { background: #EAEAEA; color: #333; border: none; border-bottom: 1px solid #C8C8C8; padding: 4px 6px; font-size: 11px; font-weight: 600; }"
         )
-        hud_lay = QHBoxLayout(self._hud)
-        hud_lay.setContentsMargins(14, 4, 14, 4)
-        hud_lay.setSpacing(6)
+        self._tree.itemClicked.connect(self._on_tree_item_clicked)
+        splitter.addWidget(self._tree)
 
-        menu_lbl = QLabel("☰", self._hud)
-        menu_lbl.setStyleSheet("color: #221F1B; font-size: 16px; border: none; background: transparent; padding-right: 4px;")
-        hud_lay.addWidget(menu_lbl)
-
-        self._title_lbl = QLabel("Pin-Pointer · Schematic", self._hud)
-        self._title_lbl.setStyleSheet(
-            "color: #221F1B; font-family: 'Public Sans', sans-serif; font-size: 13px; font-weight: 500; border: none; background: transparent;"
-        )
-        hud_lay.addWidget(self._title_lbl)
-        hud_lay.addStretch(1)
-
-        from PySide6.QtWidgets import QToolButton
-        btn_style = (
-            "QToolButton { background: transparent; color: #221F1B; border: 1px solid transparent; "
-            "border-radius: 4px; padding: 3px 9px; font-family: 'Public Sans', sans-serif; font-size: 10px; }"
-            "QToolButton:hover { background: #F5F0E1; border-color: #CFC6B2; }"
-        )
-        for icon_txt, label, cb in [
-            ("↶", "Undo", self._undo_last),
-            ("⊕", "Zoom In", lambda: self.canvas.scale(1.2, 1.2)),
-            ("⊖", "Zoom Out", lambda: self.canvas.scale(1 / 1.2, 1 / 1.2)),
-            ("✥", "Fit", lambda: self.canvas.fit_circuit()),
-            ("＋", "Open", self._open_file_dialog),
-        ]:
-            b = QToolButton(self._hud)
-            b.setText(f"{icon_txt}\n{label}")
-            b.setStyleSheet(btn_style)
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(cb)
-            hud_lay.addWidget(b)
-
-        hud_lay.addStretch(1)
-
-        self._status_pill = QLabel("Warming up", self._hud)
-        self._status_pill.setStyleSheet(
-            "color: #A65E00; background: #FDF1DC; border-radius: 4px; padding: 3px 8px; "
-            "font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; border: none;"
-        )
-        hud_lay.addWidget(self._status_pill)
-        root_lay.addWidget(self._hud)
-
-        self.canvas = SchematicCanvas(central)
+        self.canvas = SchematicCanvas(splitter)
         self.canvas.pin_hovered.connect(self._on_pin_hovered)
         self.canvas.pin_left.connect(self._on_pin_left)
         self.canvas.pin_clicked.connect(self._on_pin_clicked)
         self.canvas.canvas_clicked.connect(self._on_canvas_clicked)
-        root_lay.addWidget(self.canvas, 1)
+        self.canvas.cursor_moved_mm.connect(self._on_cursor_moved)
+        splitter.addWidget(self.canvas)
+        splitter.setSizes([210, 1030])
+
+        # Right KiCad-style slim vertical tool strip
+        right_strip = QFrame(central)
+        right_strip.setFixedWidth(34)
+        right_strip.setStyleSheet(
+            "QFrame { background: #EFEFEF; border-left: 1px solid #C8C8C8; }"
+            "QToolButton { background: transparent; color: #333; border: 1px solid transparent; border-radius: 3px; font-size: 13px; padding: 4px; }"
+            "QToolButton:hover { background: #E0E0E0; }"
+        )
+        r_lay = QVBoxLayout(right_strip)
+        r_lay.setContentsMargins(2, 6, 2, 6)
+        r_lay.setSpacing(4)
+        for icon_txt, tip in [("↖", "Select / Hover Pins"), ("⊕", "Add Component (click pin suggestion)"), ("╱", "Wire"), ("A", "Net Label")]:
+            rb = QToolButton(right_strip)
+            rb.setText(icon_txt)
+            rb.setToolTip(tip)
+            r_lay.addWidget(rb)
+        r_lay.addStretch(1)
+        outer.addWidget(right_strip)
+
+        # Bottom KiCad Status Bar
+        sb = QStatusBar(self)
+        sb.setStyleSheet("QStatusBar { background: #EFEFEF; border-top: 1px solid #C8C8C8; color: #333; font-size: 11px; }")
+        self._coord_lbl = QLabel("X: 0.00 mm   Y: 0.00 mm   |   Grid: 1.27 mm   |   Units: mm", sb)
+        sb.addWidget(self._coord_lbl)
+        self.setStatusBar(sb)
 
         # Floating 3-row suggestion card (child of canvas viewport)
         self.card = SuggestionCard(self.canvas.viewport())
@@ -280,11 +339,44 @@ class PinPointerWindow(QMainWindow):
             preserve_view=preserve_view,
         )
 
-        self._title_lbl.setText(f"Pin-Pointer · {path.name}")
+        self._title_lbl.setText(f"{path.name}")
+        self._populate_hierarchy_tree(path.name)
         if self.engine.models_loaded:
             ts = datetime.now().strftime("%H:%M")
             self._set_status(f"Synced {ts}", "#E5F3E9", "#246A3B")
-        self._hud.adjustSize()
+
+    def _on_cursor_moved(self, x_mm: float, y_mm: float) -> None:
+        self._coord_lbl.setText(f"X: {x_mm:.2f} mm   Y: {y_mm:.2f} mm   |   Grid: 1.27 mm   |   Units: mm")
+
+    def _populate_hierarchy_tree(self, file_name: str) -> None:
+        self._tree.clear()
+        root_item = QTreeWidgetItem([file_name])
+        root_item.setExpanded(True)
+        self._tree.addTopLevelItem(root_item)
+        for cref, cinfo in self.chips_info.items():
+            chip_node = QTreeWidgetItem([f"{cref} ({cinfo['chip_key']})"])
+            chip_node.setExpanded(True)
+            root_item.addChild(chip_node)
+            seen = set()
+            for pin in cinfo.get("pins", []):
+                pk = pin["pin_key"]
+                if pk in seen:
+                    continue
+                seen.add(pk)
+                pnode = QTreeWidgetItem([pk])
+                pnode.setData(0, Qt.UserRole, (cref, pin))
+                chip_node.addChild(pnode)
+
+    def _on_tree_item_clicked(self, item: QTreeWidgetItem, col: int) -> None:
+        data = item.data(0, Qt.UserRole)
+        if not data:
+            return
+        cref, pin_info = data
+        self.canvas.centerOn(pin_info["x"], pin_info["y"])
+        vp_pt = self.canvas.mapFromScene(pin_info["x"], pin_info["y"])
+        g_pt = self.canvas.viewport().mapToGlobal(vp_pt)
+        self._pinned_pin = (cref, pin_info)
+        self._show_card_for_pin(cref, pin_info, g_pt)
 
     def _compute_omission_pins(self) -> set[tuple[str, str]]:
         om_pins: set[tuple[str, str]] = set()

@@ -131,6 +131,8 @@ class SchematicCanvas(QGraphicsView):
     pin_clicked = Signal(str, dict, object)
     canvas_clicked = Signal()
 
+    cursor_moved_mm = Signal(float, float)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._scene = QGraphicsScene(self)
@@ -140,8 +142,9 @@ class SchematicCanvas(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.AnchorViewCenter)
         self.setFrameShape(QGraphicsView.NoFrame)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setMouseTracking(True)
 
         self._svg_item: QGraphicsSvgItem | None = None
         self._svg_renderer: QSvgRenderer | None = None
@@ -150,24 +153,25 @@ class SchematicCanvas(QGraphicsView):
         self._hotspots: list[PinHotspotItem] = []
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
-        # Warm off-white paper #F7F3E8
-        painter.fillRect(rect, QColor("#F7F3E8"))
+        # KiCad Eeschema default white canvas with subtle dot grid
+        painter.fillRect(rect, QColor("#FFFFFF"))
 
-        # Screen-space 20 px subtle grid (§7.2)
         painter.save()
         painter.resetTransform()
         vp_rect = self.viewport().rect()
         step = 20
-        minor_pen = QPen(QColor("#E8E0CC"), 1)
-        major_pen = QPen(QColor("#DDD3BB"), 1)
+        dot_pen = QPen(QColor("#C6C6C6"), 1.2)
+        painter.setPen(dot_pen)
 
-        for idx, x in enumerate(range(0, vp_rect.width(), step)):
-            painter.setPen(major_pen if idx % 5 == 0 else minor_pen)
-            painter.drawLine(x, 0, x, vp_rect.height())
-        for idx, y in enumerate(range(0, vp_rect.height(), step)):
-            painter.setPen(major_pen if idx % 5 == 0 else minor_pen)
-            painter.drawLine(0, y, vp_rect.width(), y)
+        for x in range(0, vp_rect.width(), step):
+            for y in range(0, vp_rect.height(), step):
+                painter.drawPoint(x, y)
         painter.restore()
+
+    def mouseMoveEvent(self, event):
+        pt = self.mapToScene(event.pos())
+        self.cursor_moved_mm.emit(pt.x(), pt.y())
+        super().mouseMoveEvent(event)
 
     def load_schematic_view(
         self,

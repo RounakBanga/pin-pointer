@@ -28,8 +28,8 @@ from ..stage2.reranker import Stage2Reranker
 logger = logging.getLogger(__name__)
 
 
-def export_kicad_svg(content: str) -> str | None:
-    """Export schematic content to SVG using kicad-cli (excluding drawing sheet)."""
+def export_kicad_svg(content: str, include_sheet: bool = True) -> str | None:
+    """Export schematic content to SVG using kicad-cli."""
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
@@ -37,18 +37,12 @@ def export_kicad_svg(content: str) -> str | None:
             sch_file.write_text(content, encoding="utf-8")
             out_dir = tmp / "out"
             out_dir.mkdir()
+            cmd = ["kicad-cli", "sch", "export", "svg", "--no-background-color"]
+            if not include_sheet:
+                cmd.append("--exclude-drawing-sheet")
+            cmd.extend(["-o", str(out_dir), str(sch_file)])
             res = subprocess.run(
-                [
-                    "kicad-cli",
-                    "sch",
-                    "export",
-                    "svg",
-                    "--exclude-drawing-sheet",
-                    "--no-background-color",
-                    "-o",
-                    str(out_dir),
-                    str(sch_file),
-                ],
+                cmd,
                 capture_output=True,
                 text=True,
                 timeout=15,
