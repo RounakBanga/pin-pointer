@@ -1,0 +1,244 @@
+"""
+QGraphicsView schematic canvas with:
+- #F7F3E8 paper background + 20px screen-space subtle grid (§7.2)
+- QGraphicsSvgItem rendered in 1:1 mm scene coordinates
+- Tight auto-crop & zoom-to-fit (F / double-click)
+- Cursor-anchored wheel zoom & drag pan
+- Pin hotspots in exact mm coordinates + hollow maroon omission markers
+- Ghost preview of suggested component + wire stub on row hover
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtSvgWidgets import QGraphicsSvgItem
+from PySide6.QtWidgets import (
+    QGraphicsEllipseItem,
+    QGraphicsItem,
+    QGraphicsItemGroup,
+    QGraphicsLineItem,
+    QGraphicsRectItem,
+    QGraphicsScene,
+    QGraphicsSimpleTextItem,
+    QGraphicsView,
+)
+
+
+class PinHotspotItem(QGraphicsEllipseItem):
+    """Interactive hotspot at a pin's exact (x, y) mm coordinate."""
+
+    def __init__(
+        self,
+        chip_ref: str,
+        pin_info: dict[str, Any],
+        has_omission: bool,
+        on_hover,
+        on_leave,
+        on_click,
+    ):
+        r = 1.6  # mm radius
+        super().__init__(-r, -r, 2 * r, 2 * r)
+        self.chip_ref = chip_ref
+        self.pin_info = pin_info
+        self.has_omission = has_omission
+        self._on_hover = on_hover
+        self._on_leave = on_leave
+        self._on_click = on_click
+
+        self.setPos(pin_info["x"], pin_info["y"])
+        self.setAcceptHoverEvents(True)
+        self.setCursor(Qt.CrossCursor)
+        self.setZValue(20)
+
+        self._label_item: QGraphicsSimpleTextItem | None = None
+        self._update_style(active=False)
+
+    def _update_style(self, active: bool) -> None:
+        if active:
+            self.setPen(QPen(QColor("#841F27"), 0.5))
+            self.setBrush(QBrush(QColor(132, 31, 39, 55)))
+        elif self.has_omission:
+            # Hollow maroon ring visible without hovering (§6.5)
+            self.setPen(QPen(QColor("#841F27"), 0.45))
+            self.setBrush(QBrush(Qt.NoBrush))
+        else:
+            self.setPen(QPen(Qt.NoPen))
+            self.setBrush(QBrush(QColor(0, 0, 0, 0)))
+
+    def set_active(self, active: bool) -> None:
+        self._update_style(active)
+
+    def hoverEnterEvent(self, event):
+        self._update_style(active=True)
+        self._on_hover(self.chip_ref, self.pin_info, event.screenPos())
+        super().hoverEnterEvent(event)
+
+    def hoverLeaveEvent(self, event):
+        self._update_style(active=False)
+        self._on_leave()
+        super().hoverLeaveEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._on_click(self.chip_ref, self.pin_info, event.screenPos())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
+class GhostPreviewItem(QGraphicsItemGroup):
+    """Translucent maroon symbol + dashed green wire drawn at a pin on row hover."""
+
+    def __init__(self, x: float, y: float, label_dict: dict[str, Any], chip_center_x: float):
+        super().__init__()
+        self.setZValue(15)
+        direction = -1.0 if x <= chip_center_x else 1.0  # extend away from chip
+
+        wire_pen = QPen(QColor(36, 106, 59, 175), 0.35, Qt.DashLine)
+        sym_pen = QPen(QColor(132, 31, 39, 180), 0.38)
+        sym_fill = QBrush(QColor(255, 253, 246, 170))
+
+        wx1, wy1 = x, y
+        wx2, wy2 = x + direction * 7.62, y
+        wire = QGraphicsLineItem(wx1, wy1, wx2, wy2)
+        wire.setPen(wire_pen)
+        self.addToGroup(wire)
+
+        fam = label_dict.get("part_or_family", "")
+        if fam == "capacitor":
+            p1 = QGraphicsLineItem(wx2, wy2 - 2.0, wx2, wy2 + 2.0)
+            p2 = QGraphicsLineItem(wx2 + direction * 1.4, wy2 - 2.0, wx2 + direction * 1.4, wy2 + 2.0)
+            p1.setPen(sym_pen)
+            p2.setPen(sym_pen)
+            self.addToGroup(p1)
+            self.addToGroup(p2)
+        else:
+            bx = wx2 if direction > 0 else wx2 - 5.08
+            rect = QGraphicsRectItem(bx, wy2 - 1.27, 5.08, 2.54)
+            rect.setPen(sym_pen)
+            rect.setBrush(sym_fill)
+            self.addToGroup(rect)
+
+
+class SchematicCanvas(QGraphicsView):
+    """Zoomable, pannable engineering-paper schematic canvas."""
+
+    pin_hovered = Signal(str, dict, object)   # chip_ref, pin_info, global_qpoint
+    pin_left = Signal()
+    pin_clicked = Signal(str, dict, object)
+    canvas_clicked = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._scene = QGraphicsScene(self)
+        self.setScene(self._scene)
+        self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        self.setDragMode(QGraphicsView.ScrollHandDrag)
+        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.AnchorViewCenter)
+        self.setFrameShape(QGraphicsView.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+        self._svg_item: QGraphicsSvgItem | None = None
+        self._svg_renderer: QSvgRenderer | None = None
+        self._crop_rect = QRectF(0, 0, 297, 210)
+        self._ghost: GhostPreviewItem | None = None
+        self._hotspots: list[PinHotspotItem] = []
+
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+        # Warm off-white paper #F7F3E8
+        painter.fillRect(rect, QColor("#F7F3E8"))
+
+        # Screen-space 20 px subtle grid (§7.2)
+        painter.save()
+        painter.resetTransform()
+        vp_rect = self.viewport().rect()
+        step = 20
+        minor_pen = QPen(QColor("#E8E0CC"), 1)
+        major_pen = QPen(QColor("#DDD3BB"), 1)
+
+        for idx, x in enumerate(range(0, vp_rect.width(), step)):
+            painter.setPen(major_pen if idx % 5 == 0 else minor_pen)
+            painter.drawLine(x, 0, x, vp_rect.height())
+        for idx, y in enumerate(range(0, vp_rect.height(), step)):
+            painter.setPen(major_pen if idx % 5 == 0 else minor_pen)
+            painter.drawLine(0, y, vp_rect.width(), y)
+        painter.restore()
+
+    def load_schematic_view(
+        self,
+        svg_text: str,
+        crop_bbox: tuple[float, float, float, float],
+        chips: list[dict[str, Any]],
+        omission_pins: set[tuple[str, str]],
+        preserve_view: bool = False,
+    ) -> None:
+        saved_transform = self.transform() if preserve_view else None
+        saved_center = self.mapToScene(self.viewport().rect().center()) if preserve_view else None
+
+        self._scene.clear()
+        self._hotspots.clear()
+        self._ghost = None
+
+        self._svg_renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")), self)
+        self._svg_item = QGraphicsSvgItem()
+        self._svg_item.setSharedRenderer(self._svg_renderer)
+        self._svg_item.setZValue(0)
+        self._scene.addItem(self._svg_item)
+
+        self._crop_rect = QRectF(*crop_bbox)
+        self._scene.setSceneRect(self._crop_rect.adjusted(-40, -40, 40, 40))
+
+        for chip in chips:
+            cref = chip["chip_ref"]
+            for pin in chip["pins"]:
+                if "x" not in pin or "y" not in pin:
+                    continue
+                has_om = (cref, pin["pin_key"]) in omission_pins
+                hs = PinHotspotItem(
+                    chip_ref=cref,
+                    pin_info=pin,
+                    has_omission=has_om,
+                    on_hover=self.pin_hovered.emit,
+                    on_leave=self.pin_left.emit,
+                    on_click=self.pin_clicked.emit,
+                )
+                self._scene.addItem(hs)
+                self._hotspots.append(hs)
+
+        if preserve_view and saved_transform is not None and saved_center is not None:
+            self.setTransform(saved_transform)
+            self.centerOn(saved_center)
+        else:
+            self.fit_circuit()
+
+    def fit_circuit(self) -> None:
+        self.fitInView(self._crop_rect, Qt.KeepAspectRatio)
+
+    def show_ghost(self, pin_info: dict[str, Any], item: dict[str, Any], chip_center_x: float) -> None:
+        self.clear_ghost()
+        self._ghost = GhostPreviewItem(pin_info["x"], pin_info["y"], item["label"], chip_center_x)
+        self._scene.addItem(self._ghost)
+
+    def clear_ghost(self) -> None:
+        if self._ghost is not None:
+            self._scene.removeItem(self._ghost)
+            self._ghost = None
+
+    def wheelEvent(self, event):
+        factor = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
+        self.scale(factor, factor)
+
+    def mouseDoubleClickEvent(self, event):
+        self.fit_circuit()
+        super().mouseDoubleClickEvent(event)
+
+    def mousePressEvent(self, event):
+        item = self.itemAt(event.pos())
+        if not isinstance(item, PinHotspotItem):
+            self.canvas_clicked.emit()
+        super().mousePressEvent(event)

@@ -1,0 +1,271 @@
+"""
+Shared in-process inference engine for Pin-Pointer.
+Used directly by the PySide6 desktop app (no HTTP round-trip) and by FastAPI.
+"""
+from __future__ import annotations
+
+import logging
+import subprocess
+import tempfile
+import time
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from ..examples.hide_events import extract_design_attachments
+from ..features.builder import build_feature_vector
+from ..features.hints import HintEmbedder
+from ..normalize.anchors import AnchorRegistry
+from ..omission.detector import detect_omissions
+from ..parse import ParsedDesign, parse_schematic
+from ..rules.engine import RulesEngine
+from ..stage1.shortlist import Stage1Model
+from ..stage2.reranker import Stage2Reranker
+
+logger = logging.getLogger(__name__)
+
+
+def export_kicad_svg(content: str) -> str | None:
+    """Export schematic content to SVG using kicad-cli (excluding drawing sheet)."""
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            sch_file = tmp / "board.kicad_sch"
+            sch_file.write_text(content, encoding="utf-8")
+            out_dir = tmp / "out"
+            out_dir.mkdir()
+            res = subprocess.run(
+                [
+                    "kicad-cli",
+                    "sch",
+                    "export",
+                    "svg",
+                    "--exclude-drawing-sheet",
+                    "--no-background-color",
+                    "-o",
+                    str(out_dir),
+                    str(sch_file),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if res.returncode == 0:
+                svgs = list(out_dir.glob("*.svg"))
+                if svgs:
+                    return svgs[0].read_text(encoding="utf-8", errors="replace")
+    except Exception as e:
+        logger.debug(f"kicad-cli SVG export failed: {e}")
+    return None
+
+
+def collect_chip_pin_attachments(
+    design: ParsedDesign,
+    anchors: AnchorRegistry,
+) -> dict[str, dict[str, Any]]:
+    """Build per-anchor-chip summary: chip_key, pins (with mm coords), existing attachments."""
+    events = extract_design_attachments(design, anchors)
+    chips_info: dict[str, dict[str, Any]] = {}
+
+    pins_by_part = defaultdict(list)
+    for pin in design.pins:
+        pins_by_part[pin.part_id].append(pin)
+
+    for part in design.parts:
+        if part.is_power:
+            continue
+        chip_key = anchors.resolve_chip(part.lib_id, part.value, part.ref)
+        if not chip_key:
+            continue
+        chip_family = anchors.get_family(chip_key)
+        pins_list = []
+        for pin in pins_by_part.get(part.part_id, []):
+            pk = anchors.canonicalize_pin(chip_key, pin.name, pin.number)
+            funcs = anchors.get_pin_functions(chip_key, pk)
+            connected = pin.pin_id in design.pin_net
+            pins_list.append({
+                "pin_key": pk,
+                "name": pin.name,
+                "number": pin.number,
+                "etype": pin.etype,
+                "functions": funcs,
+                "connected": connected,
+                "x": round(pin.x, 3),
+                "y": round(pin.y, 3),
+            })
+
+        if part.ref in chips_info:
+            chips_info[part.ref]["pins"].extend(pins_list)
+        else:
+            chips_info[part.ref] = {
+                "chip_ref": part.ref,
+                "chip_key": chip_key,
+                "chip_family": chip_family,
+                "pins": pins_list,
+                "attachments_by_pin": {},
+                "board_parts": [],
+                "hints": design.hints,
+            }
+
+    for ev in events:
+        ref = ev["chip_ref"]
+        if ref in chips_info:
+            pk = ev["pin_key"]
+            chips_info[ref]["attachments_by_pin"].setdefault(pk, []).append(ev["label"])
+            if not chips_info[ref]["board_parts"]:
+                chips_info[ref]["board_parts"] = ev["board_parts"]
+
+    return chips_info
+
+
+class PinPointerEngine:
+    """In-process Pin-Pointer inference engine."""
+
+    def __init__(self, root_dir: Path | None = None):
+        self.root_dir = root_dir or Path(__file__).resolve().parents[3]
+        self.anchors = AnchorRegistry(self.root_dir / "configs" / "anchors.yaml")
+        self.rules = RulesEngine(self.root_dir / "knowledge" / "chips")
+        self.stage1: Stage1Model | None = None
+        self.stage2: Stage2Reranker | None = None
+        self.embedder: HintEmbedder | None = None
+        self.models_loaded = False
+        self._hint_cache: dict[str, np.ndarray | None] = {}
+
+    def load_models(self) -> None:
+        """Load Stage 1, Stage 2, and HintEmbedder from models/."""
+        s1_path = self.root_dir / "models" / "stage1.pkl"
+        if s1_path.exists() and self.stage1 is None:
+            self.stage1 = Stage1Model.load(s1_path)
+            logger.info("Loaded Stage 1 model")
+
+        s2_path = self.root_dir / "models" / "stage2.pkl"
+        if s2_path.exists() and self.stage2 is None:
+            self.stage2 = Stage2Reranker.load(s2_path)
+            logger.info("Loaded Stage 2 reranker")
+
+        emb_path = self.root_dir / "models" / "hint_embedder.pkl"
+        if emb_path.exists() and self.embedder is None:
+            self.embedder = HintEmbedder.load(emb_path)
+            logger.info("Loaded HintEmbedder")
+
+        self.models_loaded = self.stage1 is not None
+
+    def get_hint_embedding(self, design: ParsedDesign) -> np.ndarray | None:
+        if not self.embedder:
+            return None
+        key = design.design_uid
+        if key not in self._hint_cache:
+            self._hint_cache[key] = self.embedder.encode_design_hints(design.hints)
+        return self._hint_cache[key]
+
+    def suggest_for_pin(
+        self,
+        design: ParsedDesign,
+        chips_info: dict[str, dict[str, Any]],
+        chip_ref: str,
+        pin_name_or_key: str,
+    ) -> dict[str, Any]:
+        """Compute top-3 suggestions + omission flags for a chip pin."""
+        t0 = time.perf_counter()
+        chip = chips_info.get(chip_ref)
+        if not chip:
+            raise KeyError(f"Anchor chip {chip_ref} not found")
+        if not self.stage1:
+            raise RuntimeError("Stage 1 model not loaded")
+
+        pin_key = self.anchors.canonicalize_pin(chip["chip_key"], pin_name_or_key)
+        pin_funcs = self.anchors.get_pin_functions(chip["chip_key"], pin_key)
+
+        shortlist = self.stage1.predict(
+            chip_key=chip["chip_key"],
+            chip_family=chip["chip_family"],
+            pin_key=pin_key,
+            pin_functions=pin_funcs,
+        )
+        filtered = self.rules.filter_and_annotate(chip["chip_key"], pin_key, shortlist)
+
+        if self.stage2 and self.stage2.model is not None and filtered:
+            net_atts = [
+                {"label": lbl, "role": lbl.split(":")[1] if ":" in lbl else "", "family": lbl.split(":")[0]}
+                for lbl in chip["attachments_by_pin"].get(pin_key, [])
+            ]
+            h_emb = self.get_hint_embedding(design)
+            X = np.vstack([
+                build_feature_vector(
+                    stage1_candidate=cand,
+                    pin_functions=pin_funcs,
+                    net_attachments=net_atts,
+                    board_parts=chip["board_parts"],
+                    hints=design.hints,
+                    constraint_ok=cand.get("constraints", {}).get("ok", True),
+                    hint_embedding=h_emb,
+                    candidate_embedding=self.embedder.candidate_desc_embs.get(cand["label"]) if self.embedder else None,
+                    profile_embedding=self.embedder.candidate_profiles.get(cand["label"]) if self.embedder else None,
+                )
+                for cand in filtered
+            ])
+            filtered = self.stage2.rerank(filtered, X)
+
+        abstain = len(filtered) == 0
+        top3 = []
+        for idx, cand in enumerate(filtered[:3], 1):
+            label = cand["label"]
+            parts = label.split(":")
+            part_or_fam = parts[0]
+            role = parts[1] if len(parts) > 1 else ""
+            val = parts[2] if len(parts) > 2 else ""
+
+            reasons = [
+                {
+                    "type": "stats",
+                    "text": f"seen in {round(cand['p_seen'] * 100)}% of designs (n={cand['n_support']})",
+                }
+            ]
+            for note in cand.get("constraints", {}).get("notes", []):
+                reasons.append({"type": "rule", "text": note})
+
+            top3.append({
+                "rank": idx,
+                "label": {
+                    "raw": label,
+                    "part_or_family": part_or_fam,
+                    "role": role,
+                    "value_bucket": val,
+                },
+                "wiring": f"{part_or_fam} ({role}) -> {pin_key}",
+                "seen_in": {
+                    "fraction": round(cand["p_seen"], 4),
+                    "n": cand["n_support"],
+                    "denominator": cand["n_denominator"],
+                    "backoff_level": cand["backoff_name"],
+                },
+                "score": round(float(cand.get("rerank_score", cand["p_seen"])), 4),
+                "reasons": reasons,
+                "constraints": cand.get("constraints", {"ok": True, "notes": []}),
+            })
+
+        flags = detect_omissions(
+            chip_key=chip["chip_key"],
+            chip_ref=chip["chip_ref"],
+            pin_attachments=chip["attachments_by_pin"],
+            rules_engine=self.rules,
+            stage1_model=self.stage1,
+        )
+
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        return {
+            "design": {"file": design.file_name},
+            "target": {
+                "chip_ref": chip["chip_ref"],
+                "chip_key": chip["chip_key"],
+                "pin": pin_key,
+                "functions": pin_funcs,
+            },
+            "abstain": abstain,
+            "reason": "not enough examples for this pin" if abstain else None,
+            "top3": top3,
+            "flags": flags,
+            "meta": {"latency_ms": latency_ms},
+        }

@@ -20,11 +20,23 @@ def main():
 
 @main.command()
 @click.argument("schematic", type=click.Path(exists=True), required=False)
+@click.option("--frameless", is_flag=True, help="Borderless window.")
+@click.option("--always-on-top", is_flag=True, help="Keep companion window above KiCad.")
+def app(schematic: str | None, frameless: bool, always_on_top: bool):
+    """Launch the native Pin-Pointer KiCad companion desktop app."""
+    from .desktop.main_window import launch_desktop_app
+
+    sch_path = Path(schematic).resolve() if schematic else None
+    raise SystemExit(launch_desktop_app(sch_path, frameless=frameless, always_on_top=always_on_top))
+
+
+@main.command()
+@click.argument("schematic", type=click.Path(exists=True), required=False)
 @click.option("--host", default="127.0.0.1", help="Host to bind.")
 @click.option("--port", default=8000, type=int, help="Port to bind.")
 @click.option("--watch/--no-watch", default=True, help="Watch schematic file for saves.")
 def serve(schematic: str | None, host: str, port: int, watch: bool):
-    """Start the Pin-Pointer web viewer & API server."""
+    """[DEPRECATED] Start the headless FastAPI server & legacy web viewer. Use `pinpointer app` instead."""
     from .service.app import create_app
 
     app = create_app()
