@@ -1,0 +1,254 @@
+(kicad_sch
+  (version 20231120)
+  (generator "eeschema")
+  (generator_version "8.0")
+  (paper "A4")
+  (title_block
+    (title "ESP32 I2S Audio Sensor Node")
+    (date "2026-11-28")
+    (rev "1.0")
+    (comment 1 "Pin-Pointer interactive test schematic (I2S microphone + audio)")
+  )
+  (lib_symbols
+    (symbol "Device:R"
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 0)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "R"
+			(at 2.032 0 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "R"
+			(at 0 0 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at -1.778 0 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "R res resistor"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_fp_filters" "R_*"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "R_0_1"
+			(rectangle
+				(start -1.016 -2.54)
+				(end 1.016 2.54)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "R_1_1"
+			(pin passive line
+				(at 0 3.81 270)
+				(length 1.27)
+				(name ""
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 0 -3.81 90)
+				(length 1.27)
+				(name ""
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+    (symbol "RF_Module:ESP32-WROOM-32" (in_bom yes) (on_board yes)
+      (property "Reference" "U" (at 0 25.4 0) (effects (font (size 1.27 1.27))))
+      (property "Value" "ESP32-WROOM-32" (at 0 -25.4 0) (effects (font (size 1.27 1.27))))
+      (property "Footprint" "RF_Module:ESP32-WROOM-32" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))
+      (symbol "ESP32-WROOM-32_0_1"
+        (rectangle (start -12.7 22.86) (end 12.7 -22.86) (stroke (width 0.254) (type default)) (fill (type background)))
+      )
+      (symbol "ESP32-WROOM-32_1_1"
+        (pin power_in line (at -17.78 17.78 0) (length 5.08) (name "GND") (number "1"))
+        (pin power_in line (at -17.78 15.24 0) (length 5.08) (name "3V3") (number "2"))
+        (pin input line (at -17.78 10.16 0) (length 5.08) (name "EN") (number "3"))
+        (pin input line (at -17.78 5.08 0) (length 5.08) (name "SENSOR_VP") (number "4"))
+        (pin input line (at -17.78 2.54 0) (length 5.08) (name "IO34") (number "6"))
+        (pin bidirectional line (at -17.78 -2.54 0) (length 5.08) (name "IO25") (number "10"))
+        (pin bidirectional line (at -17.78 -5.08 0) (length 5.08) (name "IO26") (number "11"))
+        (pin bidirectional line (at -17.78 -10.16 0) (length 5.08) (name "IO12") (number "14"))
+        (pin bidirectional line (at 17.78 15.24 180) (length 5.08) (name "IO21") (number "33"))
+        (pin bidirectional line (at 17.78 12.7 180) (length 5.08) (name "IO22") (number "36"))
+        (pin bidirectional line (at 17.78 7.62 180) (length 5.08) (name "TXD0") (number "35"))
+        (pin bidirectional line (at 17.78 5.08 180) (length 5.08) (name "RXD0") (number "34"))
+        (pin bidirectional line (at 17.78 -2.54 180) (length 5.08) (name "IO0") (number "25"))
+        (pin bidirectional line (at 17.78 -7.62 180) (length 5.08) (name "IO4") (number "26"))
+        (pin bidirectional line (at 17.78 -12.7 180) (length 5.08) (name "IO5") (number "29"))
+      )
+    )
+    (symbol "Device:C" (in_bom yes) (on_board yes)
+      (property "Reference" "C" (at 1.5 2 0) (effects (font (size 1.27 1.27))))
+      (property "Value" "C" (at 1.5 -2 0) (effects (font (size 1.27 1.27))))
+      (symbol "C_0_1"
+        (polyline (pts (xy -2.032 0.762) (xy 2.032 0.762)) (stroke (width 0.3048) (type default)))
+        (polyline (pts (xy -2.032 -0.762) (xy 2.032 -0.762)) (stroke (width 0.3048) (type default)))
+        (pin passive line (at 0 3.81 270) (length 3.048) (name "~") (number "1"))
+        (pin passive line (at 0 -3.81 90) (length 3.048) (name "~") (number "2"))
+      )
+    )
+    (symbol "power:+3V3" (power) (in_bom yes) (on_board yes)
+      (property "Reference" "#PWR" (at 0 -3.81 0) (effects (font (size 1.27 1.27)) hide))
+      (property "Value" "+3V3" (at 0 3.556 0) (effects (font (size 1.27 1.27))))
+      (symbol "+3V3_0_1"
+        (pin power_in line (at 0 0 90) (length 0) (name "+3V3") (number "1"))
+      )
+    )
+    (symbol "power:GND" (power) (in_bom yes) (on_board yes)
+      (property "Reference" "#PWR" (at 0 -6.35 0) (effects (font (size 1.27 1.27)) hide))
+      (property "Value" "GND" (at 0 -3.81 0) (effects (font (size 1.27 1.27))))
+      (symbol "GND_0_1"
+        (pin power_in line (at 0 0 270) (length 0) (name "GND") (number "1"))
+      )
+    )
+  )
+
+  (symbol (lib_id "RF_Module:ESP32-WROOM-32") (at 140 100 0) (unit 1)
+    (property "Reference" "U1" (at 140 72 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "ESP32-WROOM-32" (at 140 127 0) (effects (font (size 1.27 1.27))))
+  )
+
+  (symbol (lib_id "power:GND") (at 110 82.22 0) (unit 1)
+    (property "Reference" "#PWR01" (at 110 88 0) (effects (font (size 1.27 1.27)) hide))
+    (property "Value" "GND" (at 110 86 0) (effects (font (size 1.27 1.27))))
+  )
+  (wire (pts (xy 110 82.22) (xy 122.22 82.22)))
+
+  (symbol (lib_id "power:+3V3") (at 110 84.76 0) (unit 1)
+    (property "Reference" "#PWR02" (at 110 88 0) (effects (font (size 1.27 1.27)) hide))
+    (property "Value" "+3V3" (at 110 81 0) (effects (font (size 1.27 1.27))))
+  )
+  (wire (pts (xy 110 84.76) (xy 122.22 84.76)))
+
+  (symbol (lib_id "Device:C") (at 105 90 0) (unit 1)
+    (property "Reference" "C1" (at 107 90 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "100nF" (at 107 92 0) (effects (font (size 1.27 1.27))))
+  )
+  (wire (pts (xy 105 86.19) (xy 105 84.76)))
+  (wire (pts (xy 105 84.76) (xy 110 84.76)))
+  (symbol (lib_id "power:GND") (at 105 93.81 0) (unit 1)
+    (property "Reference" "#PWR03" (at 105 99 0) (effects (font (size 1.27 1.27)) hide))
+    (property "Value" "GND" (at 105 97 0) (effects (font (size 1.27 1.27))))
+  )
+
+  (wire (pts (xy 112 105.08) (xy 122.22 105.08)))
+  (label "I2S_BCLK" (at 113 105.08 0) (effects (font (size 1.27 1.27))))
+
+  (symbol (lib_id "Device:R") (at 109.22 73.66 0) (unit 1)
+    (in_bom yes) (on_board yes) (dnp no)
+    (uuid "3963b059-5487-46b4-a6cd-94703db869c3")
+    (property "Reference" "R22" (at 111.252 72.39 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Value" "10k" (at 111.252 74.92999999999999 0) (effects (font (size 1.27 1.27)) (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric" (at 109.22 73.66 0) (effects (font (size 1.27 1.27)) hide))
+    (pin "1" (uuid "f5ed6a43-972a-4770-b189-80954249f295"))
+    (pin "2" (uuid "6c31122e-0f31-4d66-ac00-debf1cf11a26"))
+  )
+  (wire (pts (xy 122.22 89.84) (xy 109.22 89.84)) (uuid "cee9893c-4813-45dd-8e7f-3fb46c7daf23"))
+  (wire (pts (xy 109.22 89.84) (xy 109.22 77.47)) (uuid "9594be9f-f33d-4df0-a7e2-0a9700e12a4d"))
+  (symbol (lib_id "power:+3V3") (at 109.22 67.31 0) (unit 1)
+    (in_bom yes) (on_board yes) (dnp no)
+    (uuid "4354dcf7-88d5-462f-bef7-232180acd746")
+    (property "Reference" "#PWR68" (at 109.22 67.31 0) (effects (font (size 1.27 1.27)) hide))
+    (property "Value" "+3V3" (at 109.22 64.77 0) (effects (font (size 1.27 1.27))))
+    (pin "1" (uuid "8b0d4148-a4d9-411d-a958-68cd53ffeeda"))
+  )
+  (wire (pts (xy 109.22 69.85) (xy 109.22 67.31)) (uuid "af3f48a0-eaa6-4cf8-b71d-b3171285f94f"))
+)

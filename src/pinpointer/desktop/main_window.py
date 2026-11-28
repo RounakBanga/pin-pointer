@@ -97,7 +97,7 @@ class PinPointerWindow(QMainWindow):
 
         self._leave_timer = QTimer(self)
         self._leave_timer.setSingleShot(True)
-        self._leave_timer.setInterval(120)
+        self._leave_timer.setInterval(450)
         self._leave_timer.timeout.connect(self._maybe_hide_card)
 
         self._toast_timer = QTimer(self)
@@ -395,11 +395,13 @@ class PinPointerWindow(QMainWindow):
         sb.addWidget(self._coord_lbl)
         self.setStatusBar(sb)
 
-        # Floating 3-row suggestion card (child of canvas viewport)
-        self.card = SuggestionCard(self.canvas.viewport())
+        # Floating 3-row suggestion card (child of canvas, NOT viewport, so ScrollHandDrag never steals clicks)
+        self.card = SuggestionCard(self.canvas)
         self.card.row_hovered.connect(self._on_card_row_hovered)
         self.card.row_unhovered.connect(self.canvas.clear_ghost)
         self.card.row_clicked.connect(self._on_card_row_clicked)
+        self.card.card_entered.connect(self._leave_timer.stop)
+        self.card.card_left.connect(self._on_pin_left)
 
         # Bottom-left flat toast (§7.5)
         self._toast = QLabel(self.canvas)
@@ -611,14 +613,14 @@ class PinPointerWindow(QMainWindow):
         self.card.set_data(payload)
 
         vp = self.canvas.viewport()
-        local_pt = vp.mapFromGlobal(global_pos)
-        x = local_pt.x() + 14
-        y = local_pt.y() + 14
+        local_pt = self.canvas.mapFromGlobal(global_pos)
+        x = local_pt.x() + 6
+        y = local_pt.y() + 6
 
-        if x + self.card.width() > vp.width() - 8:
-            x = max(8, local_pt.x() - self.card.width() - 14)
-        if y + self.card.height() > vp.height() - 8:
-            y = max(8, vp.height() - self.card.height() - 8)
+        if x + self.card.width() > self.canvas.width() - 8:
+            x = max(8, local_pt.x() - self.card.width() - 6)
+        if y + self.card.height() > self.canvas.height() - 8:
+            y = max(8, self.canvas.height() - self.card.height() - 8)
 
         self.card.move(x, y)
         self.card.show()

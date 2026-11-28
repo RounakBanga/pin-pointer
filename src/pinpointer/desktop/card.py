@@ -134,21 +134,26 @@ class CardRow(QFrame):
         lay.setContentsMargins(8, 4, 8, 4)
         lay.setSpacing(10)
 
-        lay.addWidget(ComponentIconWidget(fam, self))
+        icon = ComponentIconWidget(fam, self)
+        icon.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        lay.addWidget(icon)
 
         text_col = QVBoxLayout()
         text_col.setContentsMargins(0, 0, 0, 0)
         text_col.setSpacing(1)
 
         lbl_title = QLabel(title, self)
+        lbl_title.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         lbl_title.setStyleSheet("color: #221F1B; font-size: 13px; font-weight: 600; background: transparent;")
         lbl_sub = QLabel(subline, self)
+        lbl_sub.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         lbl_sub.setStyleSheet("color: #6A6356; font-size: 11px; background: transparent;")
         text_col.addWidget(lbl_title)
         text_col.addWidget(lbl_sub)
         lay.addLayout(text_col, 1)
 
         lbl_pct = QLabel(pct, self)
+        lbl_pct.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         lbl_pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         lbl_pct.setStyleSheet(
             "color: #246A3B; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 600; background: transparent;"
@@ -172,7 +177,9 @@ class CardRow(QFrame):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
+            event.accept()
             self.clicked.emit(self.item)
+            return
         super().mousePressEvent(event)
 
 
@@ -182,6 +189,8 @@ class SuggestionCard(QFrame):
     row_hovered = Signal(dict)
     row_unhovered = Signal()
     row_clicked = Signal(dict)
+    card_entered = Signal()
+    card_left = Signal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -231,7 +240,16 @@ class SuggestionCard(QFrame):
         self._layout.addWidget(self._footer)
 
         self._current_items: list[dict[str, Any]] = []
+        self.setMouseTracking(True)
         self.hide()
+
+    def enterEvent(self, event):
+        self.card_entered.emit()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.card_left.emit()
+        super().leaveEvent(event)
 
     def set_data(self, payload: dict[str, Any]) -> None:
         tgt = payload["target"]

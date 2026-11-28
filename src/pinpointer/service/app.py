@@ -46,6 +46,13 @@ class SuggestRequest(BaseModel):
     pin: str
 
 
+class ApplyRequest(BaseModel):
+    chip_ref: str
+    pin: str
+    label: str
+    dry_run: bool = False
+
+
 class LoadPathRequest(BaseModel):
     path: str
 
@@ -283,6 +290,29 @@ def create_app(root_dir: Path | None = None) -> FastAPI:
             )
             all_flags.extend(flags)
         return {"design_id": design_id, "flags": all_flags}
+
+    @app.post("/designs/{design_id}/apply")
+    async def apply_design_suggestion(design_id: str, req: ApplyRequest):
+        from ..kicad.writer import apply_suggestion
+
+        info = state.designs.get(design_id)
+        if not info:
+            raise HTTPException(status_code=404, detail="Design not found")
+        src_path = info.get("source_path")
+        if not src_path:
+            raise HTTPException(status_code=400, detail="Design has no local file path for write-back")
+        res = apply_suggestion(Path(src_path), req.chip_ref, req.pin, req.label, dry_run=req.dry_run)
+        if res.applied:
+            content = Path(src_path).read_text(encoding="utf-8", errors="replace")
+            state.register_design(content, file_name=Path(src_path).name, source_path=src_path)
+            await state.broadcast("design_updated", {"design_id": design_id, "file_name": Path(src_path).name})
+        return {
+            "applied": res.applied,
+            "new_refs": res.new_refs,
+            "backup_path": res.backup_path,
+            "message": res.message,
+            "diff": res.diff_text,
+        }
 
     @app.post("/suggest")
     async def suggest(req: SuggestRequest):
