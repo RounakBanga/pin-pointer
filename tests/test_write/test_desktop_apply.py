@@ -55,3 +55,40 @@ def test_click_suggestion_row_applies_and_undoes(tmp_path):
     win._undo_last()
     app.processEvents()
     assert work.read_bytes() == orig_bytes
+
+
+def test_standalone_editor_tools_wire_power_label_and_undo(tmp_path):
+    """Verify standalone schematic editor tools (wire, power, label, junction, undo) work in MainWindow."""
+    app = QApplication.instance() or QApplication(sys.argv)
+    work = tmp_path / "blank.kicad_sch"
+    from pinpointer.kicad.editor import create_blank_schematic
+
+    create_blank_schematic(work)
+    win = PinPointerWindow(schematic_path=work)
+    win.current_path = work
+
+    assert not bool(win.windowFlags() & Qt.WindowStaysOnTopHint)
+    assert set(["select", "wire", "symbol", "power", "label", "junction", "noconnect", "delete"]).issubset(
+        win._tool_actions.keys()
+    )
+
+    win._on_wire_completed(100.0, 100.0, 125.4, 112.7)
+    assert "(wire " in work.read_text(encoding="utf-8")
+    assert len(win._undo_stack) == 1
+
+    win._tool_mode = "power"
+    win._selected_power_rail = "GND"
+    win._on_tool_clicked(125.4, 112.7)
+    assert '"power:GND"' in work.read_text(encoding="utf-8")
+    assert len(win._undo_stack) == 2
+
+    win._tool_mode = "label"
+    win._selected_label_text = "SDA"
+    win._on_tool_clicked(100.0, 100.0)
+    assert '"SDA"' in work.read_text(encoding="utf-8")
+    assert len(win._undo_stack) == 3
+
+    win._undo_last()
+    app.processEvents()
+    assert len(win._undo_stack) == 2
+    win.close()
