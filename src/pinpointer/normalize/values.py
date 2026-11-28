@@ -4,9 +4,7 @@ Normalisation — component values, packages, part families, part keys.
 from __future__ import annotations
 
 import re
-import unicodedata
 from typing import Optional
-
 
 # Multiplier patterns for resistors
 _MULTIPLIER_MAP = {
@@ -25,7 +23,7 @@ _SI_PREFIX = {
 # Unicode normalization
 _UNICODE_MAP = {
     'µ': 'u', 'μ': 'u',  # micro signs
-    'Ω': 'ohm', 'Ω': 'ohm',  # ohm signs
+    'Ω': 'ohm',  # ohm signs
 }
 
 # Part family detection from reference prefix
@@ -70,30 +68,30 @@ def normalize_unicode(text: str) -> str:
 def parse_resistor_value(value_str: str) -> Optional[float]:
     """
     Parse resistor value string to ohms.
-    
+
     Handles: 10k, 10K, 10kΩ, 10000, 4k7, 4R7, R47, 100R
     """
     s = normalize_unicode(value_str.strip())
     s = re.sub(r'[Ωohm\s]', '', s, flags=re.IGNORECASE)
-    
+
     # Remove trailing tolerance/wattage info
     s = re.split(r'[%W/±]', s)[0].strip()
-    
+
     if not s:
         return None
-    
+
     # Pattern: 4k7, 4R7, 4M7
     m = re.match(r'^(\d+)([RKkMG])(\d+)$', s)
     if m:
         whole, mult_char, frac = m.groups()
         mult = _MULTIPLIER_MAP.get(mult_char, 1)
         return (int(whole) + int(frac) / (10 ** len(frac))) * mult
-    
+
     # Pattern: R47, R100
     m = re.match(r'^[Rr](\d+)$', s)
     if m:
         return int(m.group(1)) / (10 ** len(m.group(1)))
-    
+
     # Pattern: 10k, 100K, 1M, 10R
     m = re.match(r'^(\d+\.?\d*)([RKkMGp]?)$', s)
     if m:
@@ -103,7 +101,7 @@ def parse_resistor_value(value_str: str) -> Optional[float]:
             mult = _MULTIPLIER_MAP.get(suffix, 1)
             return num * mult
         return num
-    
+
     # Try plain number
     try:
         return float(s)
@@ -114,19 +112,19 @@ def parse_resistor_value(value_str: str) -> Optional[float]:
 def parse_capacitor_value(value_str: str) -> Optional[float]:
     """
     Parse capacitor value string to farads.
-    
+
     Handles: 100nF, 0.1uF, 100n, 10u, 22p, 22pF, 1µF
     """
     s = normalize_unicode(value_str.strip())
     s = s.replace('F', '').replace('f', '')
-    
+
     # Remove trailing voltage/dielectric info (e.g., "100n 16V X7R")
     s = s.split()[0] if s else ""
     s = re.sub(r'[Ωohm\s]', '', s, flags=re.IGNORECASE)
-    
+
     if not s:
         return None
-    
+
     # Pattern: 100n, 10u, 22p, 1m
     m = re.match(r'^(\d+\.?\d*)([pnuµμmkKMG]?)$', s)
     if m:
@@ -137,7 +135,7 @@ def parse_capacitor_value(value_str: str) -> Optional[float]:
             return num * mult
         # Assume farads if no prefix (unusual)
         return num
-    
+
     # Try plain number
     try:
         return float(s)
@@ -148,12 +146,12 @@ def parse_capacitor_value(value_str: str) -> Optional[float]:
 def normalize_value(value_str: str, family: str) -> str:
     """
     Normalize a component value to a canonical string.
-    
+
     Returns human-readable normalized form like "10 kΩ" or "100 nF".
     """
     if not value_str:
         return value_str
-    
+
     if family == 'resistor':
         ohms = parse_resistor_value(value_str)
         if ohms is not None:
@@ -162,7 +160,7 @@ def normalize_value(value_str: str, family: str) -> str:
         farads = parse_capacitor_value(value_str)
         if farads is not None:
             return _format_capacitance(farads)
-    
+
     # For other families, return cleaned-up original
     return value_str.strip()
 
@@ -229,26 +227,26 @@ def get_value_bucket(value_str: str, family: str) -> str:
                 return "10µF-100µF"
             else:
                 return ">100µF"
-    
+
     return "unknown"
 
 
 def detect_family(ref: str, lib_id: str, value: str = "", keywords: str = "") -> str:
     """
     Detect part family from reference, lib_id, value and keywords.
-    
+
     Priority: ref prefix > lib_id prefix > keywords
     """
     # From reference prefix (most reliable)
     for prefix in sorted(_REF_PREFIX_FAMILY.keys(), key=len, reverse=True):
         if ref.upper().startswith(prefix):
             return _REF_PREFIX_FAMILY[prefix]
-    
+
     # From lib_id prefix
     for prefix, family in _LIB_PREFIX_FAMILY.items():
         if lib_id.startswith(prefix):
             return family
-    
+
     # From keywords
     kw_lower = (keywords or "").lower()
     for kw, fam in [
@@ -263,7 +261,7 @@ def detect_family(ref: str, lib_id: str, value: str = "", keywords: str = "") ->
     ]:
         if kw in kw_lower:
             return fam
-    
+
     return "other"
 
 
@@ -283,29 +281,29 @@ def is_stoplist(ref: str, family: str, value: str = "", keywords: str = "") -> b
 def normalize_part_key(lib_id: str, value: str) -> str:
     """
     Generate a canonical part key for ICs/modules.
-    
+
     Strips packaging codes, case normalizes, removes separators.
     """
     # For passives, don't use this — use family+value_bucket
     # For ICs, normalize the value/lib_id
-    
+
     key = value.strip()
-    
+
     # Remove common packaging suffixes
     for suffix in ['-TR', '-TD', 'T&R', '-ND', '-CT']:
         key = key.replace(suffix, '')
-    
-    # Remove trailing package codes like /TSSOP, (QFN) 
+
+    # Remove trailing package codes like /TSSOP, (QFN)
     key = re.sub(r'\s*[\(/].*$', '', key)
-    
+
     # Normalize separators
     key = re.sub(r'[-_\s]+', '-', key)
-    
+
     # Uppercase
     key = key.upper()
-    
+
     if not key:
         # Fall back to lib_id
         key = lib_id.split(':')[-1].upper() if ':' in lib_id else lib_id.upper()
-    
+
     return key

@@ -4,7 +4,6 @@ Feature builder — constructs features for Stage 2 from parsed designs.
 from __future__ import annotations
 
 import math
-import re
 from typing import Optional
 
 import numpy as np
@@ -20,7 +19,7 @@ def build_pin_function_flags(pin_functions: list[str]) -> dict[str, float]:
         'is_input_only': 0.0, 'is_strapping': 0.0, 'is_flash_reserved': 0.0,
         'is_power': 0.0, 'is_reset': 0.0, 'is_boot': 0.0, 'is_clock': 0.0,
     }
-    
+
     func_to_flag = {
         'gpio': 'is_gpio', 'adc': 'is_adc', 'dac': 'is_dac',
         'i2s_routable': 'is_i2s', 'spi_routable': 'is_spi', 'spi_sck': 'is_spi',
@@ -33,19 +32,19 @@ def build_pin_function_flags(pin_functions: list[str]) -> dict[str, float]:
         'reset_enable': 'is_reset', 'boot_select': 'is_boot',
         'clock_in': 'is_clock', 'clock_out': 'is_clock',
     }
-    
+
     for func in pin_functions:
         flag = func_to_flag.get(func)
         if flag:
             flags[flag] = 1.0
-    
+
     return flags
 
 
 def build_candidate_features(label: str, role: str) -> dict[str, float]:
     """Build features for a candidate label."""
     family = label.split(':')[0] if ':' in label else label
-    
+
     feats = {
         'cand_is_resistor': float(family == 'resistor'),
         'cand_is_capacitor': float(family == 'capacitor'),
@@ -72,23 +71,23 @@ def build_context_features(
     hints: list[dict],
 ) -> dict[str, float]:
     """Build local and global context features."""
-    
+
     # Local context
     n_attachments = len(net_attachments)
     has_pullup = any(a.get('role') == 'pullup' for a in net_attachments)
     has_cap = any(a.get('family') == 'capacitor' for a in net_attachments)
-    
+
     # Check adjacent signals (simplified)
     adj_i2s = any('i2s' in str(a.get('label', '')).lower() for a in net_attachments)
     adj_spi = any('spi' in str(a.get('label', '')).lower() for a in net_attachments)
     adj_uart = any('uart' in str(a.get('label', '')).lower() for a in net_attachments)
-    
+
     # Global context
     board_families = [p.get('family', '') for p in board_parts]
     board_values = [p.get('value', '').lower() for p in board_parts]
     board_libs = [p.get('lib_id', '').lower() for p in board_parts]
     all_text = ' '.join(board_values + board_libs)
-    
+
     feats = {
         'n_other_attachments': float(n_attachments),
         'has_pullup_on_net': float(has_pullup),
@@ -106,7 +105,7 @@ def build_context_features(
         'board_n_parts': float(len(board_parts)),
         'board_n_ics': float(sum(1 for f in board_families if f == 'ic')),
     }
-    
+
     return feats
 
 
@@ -118,7 +117,7 @@ def build_hint_features(
     profile_embedding: Optional[np.ndarray] = None,
 ) -> dict[str, float]:
     """Build name hint features."""
-    
+
     # Cosine similarity between hint text embedding and candidate description
     hint_sim_desc = 0.0
     if hint_embedding is not None and candidate_embedding is not None:
@@ -126,7 +125,7 @@ def build_hint_features(
         norm_c = np.linalg.norm(candidate_embedding)
         if norm_h > 0 and norm_c > 0:
             hint_sim_desc = float(np.dot(hint_embedding, candidate_embedding) / (norm_h * norm_c))
-    
+
     # Cosine similarity with candidate profile
     hint_sim_profile = 0.0
     if hint_embedding is not None and profile_embedding is not None:
@@ -134,7 +133,7 @@ def build_hint_features(
         norm_p = np.linalg.norm(profile_embedding)
         if norm_h > 0 and norm_p > 0:
             hint_sim_profile = float(np.dot(hint_embedding, profile_embedding) / (norm_h * norm_p))
-    
+
     # Check if filename is generic
     filename_hints = [h['text'] for h in hints if h.get('kind') == 'filename']
     generic_names = {'main', 'board', 'untitled', 'schematic', 'sheet', 'test', 'new'}
@@ -142,7 +141,7 @@ def build_hint_features(
     if filename_hints:
         name = filename_hints[0].lower().replace('.kicad_sch', '').replace('.sch', '')
         filename_is_generic = float(name in generic_names or not name)
-    
+
     return {
         'hint_sim_desc': hint_sim_desc,
         'hint_sim_profile': hint_sim_profile,
@@ -162,26 +161,26 @@ def build_feature_vector(
     profile_embedding: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """Build a complete feature vector for one (query, candidate) pair."""
-    
+
     feats = {}
-    
+
     # Stage 1 stats
     feats['p_seen'] = stage1_candidate.get('p_seen', 0.0)
     feats['log_n_support'] = math.log1p(stage1_candidate.get('n_support', 0))
     feats['backoff_level'] = float(stage1_candidate.get('backoff_level', 3))
     feats['rank_in_shortlist'] = float(stage1_candidate.get('rank', 20))
-    
+
     # Pin function flags
     feats.update(build_pin_function_flags(pin_functions))
-    
+
     # Candidate features
     label = stage1_candidate.get('label', '')
     role = label.split(':')[1] if ':' in label and len(label.split(':')) > 1 else ''
     feats.update(build_candidate_features(label, role))
-    
+
     # Context
     feats.update(build_context_features(net_attachments, board_parts, hints))
-    
+
     # Hints
     feats.update(build_hint_features(
         hints, candidate_desc="",
@@ -189,10 +188,10 @@ def build_feature_vector(
         candidate_embedding=candidate_embedding,
         profile_embedding=profile_embedding,
     ))
-    
+
     # Constraint
     feats['constraint_ok'] = float(constraint_ok)
-    
+
     # Build vector in feature order
     vec = np.array([feats.get(name, 0.0) for name in Stage2Reranker.FEATURE_NAMES], dtype=np.float32)
     return vec

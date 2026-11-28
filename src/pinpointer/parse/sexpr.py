@@ -4,7 +4,6 @@ Wraps the parsing behind a stable interface so the backend can be swapped.
 """
 from __future__ import annotations
 
-import re
 from typing import Any
 
 

@@ -4,7 +4,6 @@ Pin-Pointer CLI — serve, watch, and suggest commands.
 from __future__ import annotations
 
 import json
-import threading
 import time
 from pathlib import Path
 
@@ -57,7 +56,6 @@ def serve(schematic: str | None, host: str, port: int, watch: bool):
 
 def _start_watcher(sch_path: Path, app):
     """Watch a schematic file for changes and broadcast SSE updates."""
-    import asyncio
     from watchdog.events import FileSystemEventHandler
     from watchdog.observers import Observer
 
@@ -97,6 +95,7 @@ def _start_watcher(sch_path: Path, app):
 def suggest(schematic: str, ref: str, pin: str, json_out: bool):
     """Get top-3 component suggestions for a chip pin in a schematic."""
     from fastapi.testclient import TestClient
+
     from .service.app import create_app
 
     app = create_app()

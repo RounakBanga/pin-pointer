@@ -20,7 +20,7 @@ from ..features.builder import build_feature_vector
 from ..features.hints import HintEmbedder
 from ..normalize.anchors import AnchorRegistry
 from ..omission.detector import detect_omissions
-from ..parse import ParsedDesign, parse_schematic
+from ..parse import ParsedDesign
 from ..rules.engine import RulesEngine
 from ..stage1.shortlist import Stage1Model
 from ..stage2.reranker import Stage2Reranker

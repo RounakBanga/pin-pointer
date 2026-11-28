@@ -8,12 +8,12 @@ from pathlib import Path
 from pinpointer.desktop.svg_style import recolor_kicad_svg
 from pinpointer.normalize.anchors import AnchorRegistry
 from pinpointer.parse import parse_schematic
-from pinpointer.service.engine import collect_chip_pin_attachments, export_kicad_svg
+from pinpointer.service.engine import export_kicad_svg
 
 
 def test_pin_hotspots_within_svg_viewbox_20_sheets():
     root = Path(__file__).resolve().parents[2]
-    anchors = AnchorRegistry(root / "configs" / "anchors.yaml")
+    AnchorRegistry(root / "configs" / "anchors.yaml")
     files = sorted(glob.glob(str(root / "demo" / "*.kicad_sch"))) + sorted(
         glob.glob(str(root / "data" / "raw" / "*.kicad_sch"))
     )[:20]

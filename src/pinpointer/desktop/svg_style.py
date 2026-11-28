@@ -5,8 +5,6 @@ engineering-paper visual style (matching docs/design/mockup.jpg).
 from __future__ import annotations
 
 import re
-import xml.etree.ElementTree as ET
-from typing import Iterable
 
 from ..parse import ParsedDesign
 

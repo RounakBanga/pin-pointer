@@ -1,5 +1,4 @@
 """API contract tests for FastAPI inference service."""
-from pathlib import Path
 
 from fastapi.testclient import TestClient
 

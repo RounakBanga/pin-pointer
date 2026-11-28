@@ -1,9 +1,11 @@
 """Automated GUI test verifying clicking a suggested CardRow modifies the .kicad_sch file and Ctrl+Z undoes it."""
 import os
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import shutil
 import sys
+
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication

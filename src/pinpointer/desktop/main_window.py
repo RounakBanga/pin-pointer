@@ -33,7 +33,6 @@ from PySide6.QtWidgets import (
 
 from ..kicad.discovery import discover_active_schematic, is_open_in_kicad
 from ..kicad.writer import apply_suggestion, restore_backup
-from ..normalize.anchors import AnchorRegistry
 from ..omission.detector import detect_omissions
 from ..parse import ParsedDesign, parse_schematic
 from ..service.engine import (
@@ -656,7 +655,7 @@ class PinPointerWindow(QMainWindow):
         )
         self.card.set_data(payload)
 
-        vp = self.canvas.viewport()
+        self.canvas.viewport()
         local_pt = self.canvas.mapFromGlobal(global_pos)
         x = local_pt.x() + 6
         y = local_pt.y() + 6

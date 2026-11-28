@@ -1,7 +1,6 @@
 """Unit tests for KiCad S-expression parser and connectivity resolution."""
 from pinpointer.parse import parse_schematic
 
-
 SAMPLE_SCH = """(kicad_sch (version 20231120) (generator "eeschema")
   (title_block (title "Audio Parser") (comment 1 "ESP32 I2S board"))
   (lib_symbols

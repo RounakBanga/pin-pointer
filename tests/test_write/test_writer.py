@@ -50,6 +50,7 @@ def test_apply_and_undo_synthetic(tmp_path):
 
 def test_apply_connector_and_lint_cli(tmp_path):
     from click.testing import CliRunner
+
     from pinpointer.cli import main
 
     work = tmp_path / "sample.kicad_sch"

@@ -14,7 +14,6 @@ from __future__ import annotations
 import logging
 import pickle
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 
@@ -23,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 class Stage2Reranker:
     """LightGBM LambdaRank reranker for pin suggestions."""
-    
+
     FEATURE_NAMES = [
         # Stage 1 stats
         'p_seen', 'log_n_support', 'backoff_level', 'rank_in_shortlist',
@@ -49,11 +48,11 @@ class Stage2Reranker:
         # Constraint
         'constraint_ok',
     ]
-    
+
     def __init__(self):
         self.model = None
         self.feature_names = self.FEATURE_NAMES
-    
+
     def train(
         self,
         X_train: np.ndarray,
@@ -66,13 +65,13 @@ class Stage2Reranker:
     ) -> dict:
         """
         Train the LambdaRank model.
-        
+
         Returns dict with training metrics.
         """
         import lightgbm as lgb
-        
+
         cfg = config or {}
-        
+
         params = {
             'objective': 'lambdarank',
             'metric': 'ndcg',
@@ -89,9 +88,9 @@ class Stage2Reranker:
             'seed': cfg.get('seed', 42),
             'verbose': cfg.get('verbose', -1),
         }
-        
+
         early_stopping = cfg.get('early_stopping_rounds', 50)
-        
+
         train_data = lgb.Dataset(
             X_train, label=y_train, group=groups_train,
             feature_name=self.feature_names[:X_train.shape[1]],
@@ -101,14 +100,14 @@ class Stage2Reranker:
             feature_name=self.feature_names[:X_val.shape[1]],
             reference=train_data,
         )
-        
+
         callbacks = [
             lgb.early_stopping(early_stopping),
             lgb.log_evaluation(50),
         ]
-        
+
         n_estimators = params.pop('n_estimators')
-        
+
         self.model = lgb.train(
             params,
             train_data,
@@ -117,7 +116,7 @@ class Stage2Reranker:
             valid_names=['val'],
             callbacks=callbacks,
         )
-        
+
         # Get best metrics
         best_iter = self.model.best_iteration
         metrics = {
@@ -126,43 +125,43 @@ class Stage2Reranker:
             'n_train_events': len(groups_train),
             'n_val_events': len(groups_val),
         }
-        
+
         logger.info(f"Stage 2 trained: best_iter={best_iter}")
         return metrics
-    
+
     def predict(self, X: np.ndarray) -> np.ndarray:
         """Predict relevance scores for candidates."""
         if self.model is None:
             raise ValueError("Model not trained")
         return self.model.predict(X)
-    
+
     def rerank(self, candidates: list[dict], X: np.ndarray) -> list[dict]:
         """Rerank candidates by predicted relevance."""
         if self.model is None:
             # Fall back to Stage 1 ordering
             return candidates
-        
+
         scores = self.predict(X)
-        
+
         for i, cand in enumerate(candidates):
             cand['rerank_score'] = float(scores[i])
-        
+
         # Sort by rerank score (higher = more relevant)
         reranked = sorted(candidates, key=lambda c: -c['rerank_score'])
-        
+
         # Update ranks
         for i, c in enumerate(reranked):
             c['rank'] = i + 1
-        
+
         return reranked
-    
+
     def save(self, path: Path):
         """Save model."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, 'wb') as f:
             pickle.dump(self, f)
-    
+
     @classmethod
     def load(cls, path: Path) -> 'Stage2Reranker':
         """Load model."""

@@ -24,7 +24,6 @@ from typing import Any
 import yaml
 
 from ..parse import parse_schematic
-from ..parse.sexpr import find_all, find_one, parse_sexpr
 
 KICAD_SYM_DIR = Path("/usr/share/kicad/symbols")
 ROOT_DIR = Path(__file__).resolve().parents[3]
@@ -388,7 +387,7 @@ def apply_suggestion(
     elif family in ("switch", "crystal"):
         offset_x = 5.08 if family == "switch" else 3.81
         p1_x, p1_y = comp_x - offset_x, comp_y
-        p2_x, p2_y = comp_x + offset_x, comp_y
+        p2_x, _p2_y = comp_x + offset_x, comp_y
         near_x, far_x = (p2_x, p1_x) if dir_x < 0 else (p1_x, p2_x)
         snippets.append(
             f'  (symbol (lib_id "{lib_prefix}:{sym_name}") (at {comp_x} {comp_y} 0) (unit 1)\n'

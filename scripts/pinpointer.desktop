@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pin-Pointer
+Comment=Pin-level component autocomplete for KiCad
+Exec=/home/rounak-banga/.local/bin/pinpointer app
+Icon=/usr/share/icons/hicolor/48x48/apps/eeschema.png
+Terminal=false
+Categories=Development;Electronics;Engineering;
+StartupNotify=true
