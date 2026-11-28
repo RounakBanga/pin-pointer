@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -33,7 +34,6 @@ from PySide6.QtWidgets import (
 
 from ..kicad.discovery import discover_active_schematic, is_open_in_kicad
 from ..kicad.writer import apply_suggestion, restore_backup
-from ..normalize.anchors import AnchorRegistry
 from ..omission.detector import detect_omissions
 from ..parse import ParsedDesign, parse_schematic
 from ..service.engine import (
@@ -61,27 +61,49 @@ class ModelLoaderThread(QThread):
 
 
 class FileLoaderThread(QThread):
-    """Parses .kicad_sch and runs kicad-cli SVG export off the main GUI thread."""
+    """Parses .kicad_sch, computes omissions, and runs kicad-cli SVG export in parallel off the GUI thread."""
     finished_load = Signal(object)
 
-    def __init__(self, path: Path, anchors: AnchorRegistry, preserve_view: bool, parent=None):
+    def __init__(self, path: Path, engine: PinPointerEngine, preserve_view: bool, parent=None):
         super().__init__(parent)
         self.path = path
-        self.anchors = anchors
+        self.engine = engine
         self.preserve_view = preserve_view
 
     def run(self):
         from .svg_style import compute_circuit_bbox_mm, recolor_kicad_svg
 
         content = self.path.read_text(encoding="utf-8", errors="replace")
-        design = parse_schematic(content, file_name=self.path.name)
-        svg_raw = export_kicad_svg(content)
+
+        def _parse_and_analyze():
+            design = parse_schematic(content, file_name=self.path.name)
+            crop_bbox = compute_circuit_bbox_mm(design, pad_mm=15.0)
+            chips_info = collect_chip_pin_attachments(design, self.engine.anchors)
+            omission_pins: set[tuple[str, str]] = set()
+            if self.engine.models_loaded:
+                for c in chips_info.values():
+                    flags = detect_omissions(
+                        chip_key=c["chip_key"],
+                        chip_ref=c["chip_ref"],
+                        pin_attachments=c["attachments_by_pin"],
+                        rules_engine=self.engine.rules,
+                        stage1_model=self.engine.stage1,
+                    )
+                    for fl in flags:
+                        omission_pins.add((c["chip_ref"], fl["pin"]))
+            return design, crop_bbox, chips_info, omission_pins
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_svg = pool.submit(export_kicad_svg, content)
+            fut_parse = pool.submit(_parse_and_analyze)
+            svg_raw = fut_svg.result()
+            design, crop_bbox, chips_info, omission_pins = fut_parse.result()
+
         if not svg_raw:
             self.finished_load.emit({"ok": False, "path": self.path})
             return
+
         svg_styled = recolor_kicad_svg(svg_raw)
-        crop_bbox = compute_circuit_bbox_mm(design, pad_mm=15.0)
-        chips_info = collect_chip_pin_attachments(design, self.anchors)
         self.finished_load.emit({
             "ok": True,
             "path": self.path,
@@ -89,6 +111,7 @@ class FileLoaderThread(QThread):
             "svg": svg_styled,
             "crop_bbox": crop_bbox,
             "chips_info": chips_info,
+            "omission_pins": omission_pins,
             "preserve_view": self.preserve_view,
         })
 
@@ -124,6 +147,7 @@ class PinPointerWindow(QMainWindow):
         self._pinned_pin: tuple[str, dict[str, Any]] | None = None
         self._active_hover: tuple[str, dict[str, Any]] | None = None
         self._undo_stack: list[tuple[Path, str]] = []  # (path, backup_path)
+        self._suggestions_enabled = True
         self._apply_callback = self._apply_suggestion_to_file
         self._file_loader: FileLoaderThread | None = None
 
@@ -328,6 +352,12 @@ class PinPointerWindow(QMainWindow):
             cb.setStyleSheet("color: #1E1E1E; font-size: 11px;")
             if fname == "Omission Markers":
                 cb.toggled.connect(lambda on: self.canvas.set_omissions_visible(on))
+            elif fname == "Pin Hotspots":
+                cb.toggled.connect(lambda on: self.canvas.set_hotspots_visible(on))
+            elif fname == "Ghost Previews":
+                cb.toggled.connect(lambda on: self.canvas.set_ghosts_enabled(on))
+            elif fname == "Anchor Chips":
+                cb.toggled.connect(lambda on: (self.canvas.set_hotspots_visible(on), self.canvas.set_omissions_visible(on)))
             filt_lay.addWidget(cb)
         ld_lay.addWidget(filt_box)
 
@@ -349,9 +379,9 @@ class PinPointerWindow(QMainWindow):
             ("grid", "Toggle Grid", True, True, lambda on: self.canvas.set_grid_visible(on)),
             ("polar_coord", "Polar Coordinates", False, False, None),
             ("unit_mm", "Millimeters", True, True, None),
-            ("cursor_shape", "Full-Window Crosshair", False, False, None),
+            ("cursor_shape", "Full-Window Crosshair", True, False, lambda on: self.canvas.set_crosshair_visible(on)),
             ("hidden_pin", "Show Hidden Pins", False, False, None),
-            ("pin2pin", "Pin-Pointer Suggestions Active", True, True, None),
+            ("pin2pin", "Pin-Pointer Suggestions Active", True, True, self._set_suggestions_enabled),
         ]:
             lb = QToolButton(left_strip)
             lb.setIcon(_kicon(icon_name))
@@ -546,7 +576,8 @@ class PinPointerWindow(QMainWindow):
         if self._file_loader and self._file_loader.isRunning():
             self._file_loader.finished_load.disconnect()
             self._file_loader.quit()
-        self._file_loader = FileLoaderThread(path, self.engine.anchors, preserve_view, self)
+            self._file_loader.wait(500)
+        self._file_loader = FileLoaderThread(path, self.engine, preserve_view, self)
         self._file_loader.finished_load.connect(self._on_file_loaded)
         self._file_loader.start()
 
@@ -571,7 +602,9 @@ class PinPointerWindow(QMainWindow):
             self._watcher.removePaths(existing)
         self._watcher.addPath(str(path))
 
-        omission_pins = self._compute_omission_pins()
+        omission_pins = result.get("omission_pins")
+        if omission_pins is None:
+            omission_pins = self._compute_omission_pins() if self.engine.models_loaded else set()
         self.canvas.load_schematic_view(
             svg_text=svg_styled,
             crop_bbox=crop_bbox,
@@ -656,9 +689,14 @@ class PinPointerWindow(QMainWindow):
         # Short delay so KiCad finishes writing before we read the file
         QTimer.singleShot(150, lambda: self.load_file(p, preserve_view=True))
 
+    def _set_suggestions_enabled(self, enabled: bool) -> None:
+        self._suggestions_enabled = enabled
+        if not enabled:
+            self.dismiss_card()
+
     def _on_pin_hovered(self, chip_ref: str, pin_info: dict[str, Any], global_pos: QPoint) -> None:
         self._leave_timer.stop()
-        if self._pinned_pin is not None:
+        if not self._suggestions_enabled or self._pinned_pin is not None:
             return
         self._show_card_for_pin(chip_ref, pin_info, global_pos)
 
@@ -668,6 +706,8 @@ class PinPointerWindow(QMainWindow):
 
     def _on_pin_clicked(self, chip_ref: str, pin_info: dict[str, Any], global_pos: QPoint) -> None:
         self._leave_timer.stop()
+        if not self._suggestions_enabled:
+            return
         self._pinned_pin = (chip_ref, pin_info)
         self._show_card_for_pin(chip_ref, pin_info, global_pos)
 
@@ -767,6 +807,13 @@ class PinPointerWindow(QMainWindow):
             self.show_toast(f"{res.message} · Ctrl+Z to undo{kicad_note}")
         except Exception as e:
             self.show_toast(f"Apply failed: {e}")
+
+    def closeEvent(self, event) -> None:
+        for thread in (getattr(self, "_loader", None), getattr(self, "_file_loader", None)):
+            if thread and thread.isRunning():
+                thread.quit()
+                thread.wait(1500)
+        super().closeEvent(event)
 
     def _undo_last(self) -> None:
         if not self._undo_stack:

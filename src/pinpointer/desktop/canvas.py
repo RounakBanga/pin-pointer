@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtSvgWidgets import QGraphicsSvgItem
 from PySide6.QtWidgets import (
@@ -152,6 +152,10 @@ class SchematicCanvas(QGraphicsView):
         self._hotspots: list[PinHotspotItem] = []
         self.show_grid = True
         self.show_omissions = True
+        self.show_hotspots = True
+        self.show_ghosts = True
+        self.show_crosshair = False
+        self._last_cursor_mm: QPointF | None = None
 
     def set_grid_visible(self, visible: bool) -> None:
         self.show_grid = visible
@@ -159,19 +163,35 @@ class SchematicCanvas(QGraphicsView):
 
     def set_omissions_visible(self, visible: bool) -> None:
         self.show_omissions = visible
+        self._sync_hotspot_visibility()
+
+    def set_hotspots_visible(self, visible: bool) -> None:
+        self.show_hotspots = visible
+        self._sync_hotspot_visibility()
+
+    def _sync_hotspot_visibility(self) -> None:
         for hs in self._hotspots:
-            hs.setVisible(visible or not hs.has_omission)
+            hs.setVisible(self.show_hotspots and (self.show_omissions or not hs.has_omission))
+
+    def set_ghosts_enabled(self, enabled: bool) -> None:
+        self.show_ghosts = enabled
+        if not enabled:
+            self.clear_ghost()
+
+    def set_crosshair_visible(self, visible: bool) -> None:
+        self.show_crosshair = visible
+        self.viewport().update()
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
-        # KiCad 10 Eeschema Light Mode: soft gray outer surround (#DCDCDC) + #F5F4EF schematic sheet
+        # KiCad 10 Eeschema Light Mode: soft gray outer surround (#DCDCDC) + white schematic sheet
         painter.fillRect(rect, QColor("#DCDCDC"))
 
         if self._svg_item is not None:
             sheet_rect = self._svg_item.boundingRect()
             painter.fillRect(sheet_rect, QColor("#FFFFFF"))
 
-            if self.show_grid:
-                # Subtle KiCad dot grid inside the schematic sheet
+            if self.show_grid and painter.worldTransform().m11() >= 1.5:
+                # Batched KiCad dot grid inside the schematic sheet (skipped when zoomed far out)
                 painter.save()
                 dot_pen = QPen(QColor("#A8A69E"), 0)
                 painter.setPen(dot_pen)
@@ -179,21 +199,38 @@ class SchematicCanvas(QGraphicsView):
                 x0 = max(sheet_rect.left(), rect.left())
                 x1 = min(sheet_rect.right(), rect.right())
                 y0 = max(sheet_rect.top(), rect.top())
-                y1 = min(sheet_rect.bottom(), rect.right() if False else rect.bottom())
+                y1 = min(sheet_rect.bottom(), rect.bottom())
                 sx = int(x0 // step) * step
                 sy = int(y0 // step) * step
+                pts: list[QPointF] = []
                 x = sx
                 while x <= x1:
                     y = sy
                     while y <= y1:
-                        painter.drawPoint(QPointF(x, y))
+                        pts.append(QPointF(x, y))
                         y += step
                     x += step
+                if pts:
+                    painter.drawPoints(QPolygonF(pts))
                 painter.restore()
+
+    def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
+        if self.show_crosshair and self._last_cursor_mm is not None:
+            painter.save()
+            ch_pen = QPen(QColor(34, 31, 27, 90), 0, Qt.DashLine)
+            painter.setPen(ch_pen)
+            cx = self._last_cursor_mm.x()
+            cy = self._last_cursor_mm.y()
+            painter.drawLine(QPointF(cx, rect.top()), QPointF(cx, rect.bottom()))
+            painter.drawLine(QPointF(rect.left(), cy), QPointF(rect.right(), cy))
+            painter.restore()
 
     def mouseMoveEvent(self, event):
         pt = self.mapToScene(event.pos())
+        self._last_cursor_mm = pt
         self.cursor_moved_mm.emit(pt.x(), pt.y())
+        if self.show_crosshair:
+            self.viewport().update()
         super().mouseMoveEvent(event)
 
     def load_schematic_view(
@@ -237,6 +274,8 @@ class SchematicCanvas(QGraphicsView):
                 self._scene.addItem(hs)
                 self._hotspots.append(hs)
 
+        self._sync_hotspot_visibility()
+
         if preserve_view and saved_transform is not None and saved_center is not None:
             self.setTransform(saved_transform)
             self.centerOn(saved_center)
@@ -248,6 +287,8 @@ class SchematicCanvas(QGraphicsView):
 
     def show_ghost(self, pin_info: dict[str, Any], item: dict[str, Any], chip_center_x: float) -> None:
         self.clear_ghost()
+        if not self.show_ghosts:
+            return
         self._ghost = GhostPreviewItem(pin_info["x"], pin_info["y"], item["label"], chip_center_x)
         self._scene.addItem(self._ghost)
 

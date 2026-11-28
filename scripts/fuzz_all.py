@@ -29,8 +29,8 @@ import sys
 import tempfile
 import time
 import traceback
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import Any
 
 # ---------------------------------------------------------------------------
 # Bootstrap sys.path so we can import pinpointer without an editable install
@@ -38,26 +38,31 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from pinpointer.desktop.svg_style import recolor_kicad_svg  # noqa: E402
+from pinpointer.kicad.writer import (  # noqa: E402
+    _extract_raw_symbol_block as writer_extract_sym_block,
+)
+from pinpointer.kicad.writer import (  # noqa: E402
+    apply_suggestion,
+    restore_backup,
+)
 from pinpointer.normalize.anchors import AnchorRegistry  # noqa: E402
-from pinpointer.parse import parse_schematic             # noqa: E402
-from pinpointer.service.engine import (                  # noqa: E402
+from pinpointer.omission.detector import detect_omissions  # noqa: E402
+from pinpointer.parse import parse_schematic  # noqa: E402
+from pinpointer.service.engine import (  # noqa: E402
     PinPointerEngine,
     collect_chip_pin_attachments,
     export_kicad_svg,
     get_cached_svg,
-    store_svg_cache,
 )
-from pinpointer.kicad.writer import apply_suggestion, restore_backup  # noqa: E402
-from pinpointer.omission.detector import detect_omissions             # noqa: E402
-from pinpointer.desktop.svg_style import recolor_kicad_svg            # noqa: E402
 
 KICAD_SYM_DIR = Path("/usr/share/kicad/symbols")
 DATA_RAW = ROOT / "data" / "raw"
 DEMO_DIR = ROOT / "data" / "demo" if (ROOT / "data" / "demo").exists() else ROOT / "demo"
 
 WRITER_FAMILIES = [
-    "resistor", "capacitor", "led", "diode", "switch",
-    "crystal", "transistor", "inductor", "ferrite", "connector",
+    "resistor", "capacitor", "inductor", "ferrite",
+    "led", "diode", "tvs_esd", "switch", "crystal", "transistor", "connector",
 ]
 
 # Minimal .kicad_sch template used by suite B
@@ -126,21 +131,27 @@ class Stats:
 # Suite A — Parser fuzzer
 # ---------------------------------------------------------------------------
 
+def _parse_one(path_str: str) -> tuple[bool, str, float]:
+    p = Path(path_str)
+    try:
+        t0 = time.perf_counter()
+        content = p.read_text(encoding="utf-8", errors="replace")
+        parse_schematic(content, file_name=p.name)
+        return True, "", (time.perf_counter() - t0) * 1000
+    except Exception as exc:
+        return False, f"{p.name}: {exc}", 0.0
+
+
 def suite_a(files: list[Path], verbose: bool) -> Stats:
     s = Stats("A:parser")
     print(f"\n{'='*60}")
-    print(f"Suite A — Parser fuzzer ({len(files)} files)")
-    for i, f in enumerate(files, 1):
-        try:
-            t0 = time.perf_counter()
-            content = f.read_text(encoding="utf-8", errors="replace")
-            design = parse_schematic(content, file_name=f.name)
-            lat = (time.perf_counter() - t0) * 1000
-            s.record(True, lat=lat)
-        except Exception as exc:
-            s.record(False, error=f"{f.name}: {exc}")
-        if i % 2000 == 0 or i == len(files):
-            print(f"  {i}/{len(files)} …  {s.summary()}", flush=True)
+    workers = min(8, os.cpu_count() or 4)
+    print(f"Suite A — Parser fuzzer ({len(files)} files, {workers} workers)")
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for i, (ok, err, lat) in enumerate(pool.map(_parse_one, (str(f) for f in files), chunksize=64), 1):
+            s.record(ok, error=err, lat=lat if ok else None)
+            if i % 4000 == 0 or i == len(files):
+                print(f"  {i}/{len(files)} …  {s.summary()}", flush=True)
     print(s.summary())
     s.print_errors()
     return s
@@ -182,12 +193,32 @@ def _extract_raw_sym_block(sym_path: Path, sym_name: str) -> str | None:
     return None
 
 
-def suite_b(sym_files: list[Path], sample: int, verbose: bool) -> Stats:
+def _kicad_netlist_ok(sch_path: Path) -> tuple[bool, str]:
+    """Run kicad-cli sch export netlist headless and return (ok, err_msg)."""
+    env = os.environ.copy()
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    env.pop("DISPLAY", None)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        net_out = Path(tmpdir) / "out.net"
+        res = subprocess.run(
+            ["kicad-cli", "sch", "export", "netlist", "-o", str(net_out), str(sch_path)],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            env=env,
+        )
+        if res.returncode != 0:
+            return False, (res.stderr or res.stdout or f"rc={res.returncode}").strip()[:180]
+        return True, ""
+
+
+def suite_b(sym_files: list[Path], sample: int, verbose: bool, netlist_libs: int = 30) -> Stats:
     s = Stats("B:kicad-symbols")
     print(f"\n{'='*60}")
     print(f"Suite B — KiCad symbol library extractor ({len(sym_files)} libs, up to {sample} symbols each)")
     total_syms = 0
-    for sym_path in sym_files:
+    netlist_checked = 0
+    for lib_idx, sym_path in enumerate(sym_files):
         lib_name = sym_path.stem
         try:
             names = _extract_sym_names(sym_path)
@@ -195,19 +226,26 @@ def suite_b(sym_files: list[Path], sample: int, verbose: bool) -> Stats:
             s.record(False, error=f"{sym_path.name}: {exc}")
             continue
         sampled = random.sample(names, min(sample, len(names)))
-        for name in sampled:
+        for j, name in enumerate(sampled):
             total_syms += 1
             try:
-                block = _extract_raw_sym_block(sym_path, name)
-                if block is None:
-                    s.record(False, error=f"{lib_name}:{name}: block not found")
-                elif len(block) < 10:
-                    s.record(False, error=f"{lib_name}:{name}: block too short ({len(block)}B)")
+                block = writer_extract_sym_block(sym_path, name, lib_name)
+                if block is None or len(block) < 10:
+                    s.record(False, error=f"{lib_name}:{name}: invalid block")
+                    continue
+                # Validate a representative sample across libraries via kicad-cli netlist
+                if j == 0 and lib_idx % max(1, len(sym_files) // max(1, netlist_libs)) == 0:
+                    netlist_checked += 1
+                    with tempfile.TemporaryDirectory() as tmpdir:
+                        sch = Path(tmpdir) / "sym_test.kicad_sch"
+                        sch.write_text(_SCH_TEMPLATE.format(sym_block=block, lib=lib_name, name=name), encoding="utf-8")
+                        ok, err = _kicad_netlist_ok(sch)
+                        s.record(ok, error=f"{lib_name}:{name} netlist: {err}" if not ok else "")
                 else:
                     s.record(True)
             except Exception as exc:
                 s.record(False, error=f"{lib_name}:{name}: {exc}")
-    print(f"  Checked {total_syms} symbols across {len(sym_files)} libs")
+    print(f"  Checked {total_syms} symbols across {len(sym_files)} libs ({netlist_checked} kicad-cli netlist checks)")
     print(s.summary())
     s.print_errors()
     return s
@@ -263,30 +301,57 @@ def suite_c(files: list[Path], engine: PinPointerEngine, verbose: bool) -> Stats
 # Suite D — Writer / write-back for all families
 # ---------------------------------------------------------------------------
 
-def suite_d(files: list[Path], verbose: bool) -> Stats:
+def suite_d(files: list[Path], anchors: AnchorRegistry, verbose: bool) -> Stats:
     s = Stats("D:writer")
+    families_plus_ic = WRITER_FAMILIES + ["AMS1117-3.3"]
     print(f"\n{'='*60}")
-    print(f"Suite D — Writer all families ({len(files)} files × {len(WRITER_FAMILIES)} families)")
+    print(f"Suite D — Writer all families + IC ({len(files)} files × {len(families_plus_ic)} targets)")
 
+    tested_sheets = 0
     for f in files:
         content = f.read_text(encoding="utf-8", errors="replace")
-        for family in WRITER_FAMILIES:
-            try:
-                suggestion = {
-                    "chip_ref": "U1",
-                    "pin_name": "GND",
-                    "component_family": family,
-                    "component_value": "10k" if family == "resistor" else "100nF" if family == "capacitor" else "generic",
-                    "net_label": f"GND_{family[:3].upper()}",
-                    "label": f"{family}:bypass:generic",
-                }
-                result = apply_suggestion(str(f), suggestion, dry_run=True)
-                s.record(result.get("ok", False) or result.get("dry_run", False),
-                         error="" if (result.get("ok") or result.get("dry_run")) else str(result))
-            except Exception as exc:
-                s.record(False, error=f"{f.name}:{family}: {exc}")
-                if verbose:
-                    traceback.print_exc()
+        design = parse_schematic(content, file_name=f.name)
+        chips_info = collect_chip_pin_attachments(design, anchors)
+        if not chips_info:
+            continue
+        tested_sheets += 1
+        chip_ref, chip = next(iter(chips_info.items()))
+        # Pick a pin with a valid name or number
+        pin_obj = next((p for p in chip["pins"] if p.get("name") or p.get("number")), None)
+        if not pin_obj:
+            continue
+        pin_arg = pin_obj.get("name") or pin_obj.get("number")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            work = Path(tmpdir) / f.name
+            for family in families_plus_ic:
+                work.write_text(content, encoding="utf-8")
+                orig_bytes = work.read_bytes()
+                role = "pullup" if family == "resistor" else "bypass_to_gnd" if family == "capacitor" else "generic"
+                label = f"{family}:{role}:generic"
+                try:
+                    res = apply_suggestion(work, chip_ref, pin_arg, label, mode="file")
+                    if not res.applied:
+                        s.record(False, error=f"{f.name}:{family}: not applied ({res.message})")
+                        continue
+                    # Verify kicad-cli netlist accepts the modified schematic on a subset
+                    if tested_sheets <= 3 or family in ("resistor", "connector", "AMS1117-3.3"):
+                        ok_net, err_net = _kicad_netlist_ok(work)
+                        if not ok_net:
+                            s.record(False, error=f"{f.name}:{family} netlist: {err_net}")
+                            continue
+                    # Verify byte-identical undo
+                    if res.backup_path:
+                        restore_backup(work, Path(res.backup_path))
+                        if work.read_bytes() != orig_bytes:
+                            s.record(False, error=f"{f.name}:{family}: undo mismatch")
+                            continue
+                    s.record(True)
+                except Exception as exc:
+                    s.record(False, error=f"{f.name}:{family}: {exc}")
+                    if verbose:
+                        traceback.print_exc()
+    print(f"  Tested {tested_sheets} schematics with anchor chips")
     print(s.summary())
     s.print_errors()
     return s
@@ -405,15 +470,13 @@ def suite_g(files: list[Path], engine: PinPointerEngine) -> Stats:
         ok_suggest = p95 < 30.0
         s.record(ok_suggest, error=f"p95 suggest {p95:.1f}ms ≥ 30ms threshold" if not ok_suggest else "")
 
-    # Cold file load (first SVG export, cache-miss guaranteed by using a temp copy)
+    # Cold file load (first SVG export, cache-miss guaranteed via use_cache=False)
     load_lats: list[float] = []
     for f in files[:5]:
         try:
             content = f.read_text(encoding="utf-8", errors="replace")
-            # Inject a unique comment so the content hash misses the cache
-            tweaked = content + f"\n; fuzz-nonce-{random.random()}\n"
             t0 = time.perf_counter()
-            svg = export_kicad_svg(tweaked)
+            svg = export_kicad_svg(content, use_cache=False)
             lat = (time.perf_counter() - t0) * 1000
             if svg:
                 load_lats.append(lat)
@@ -453,9 +516,10 @@ def main() -> int:
 
     # Sample sizes
     if args.quick:
-        n_parser, n_infer, n_svg, n_writer, sym_per_lib = 200, 50, 5, 5, 2
+        n_parser, n_infer, n_svg, n_writer, sym_per_lib, netlist_libs = 200, 50, 5, 5, 2, 10
     else:
-        n_parser, n_infer, n_svg, n_writer, sym_per_lib = 2000, 500, 50, 20, 5
+        # Full mode: parse ALL raw schematics, infer on 500, writer on 20 anchor sheets, all 223 sym libs
+        n_parser, n_infer, n_svg, n_writer, sym_per_lib, netlist_libs = 30000, 500, 50, 20, 5, 30
 
     all_raw = sorted(DATA_RAW.glob("*.kicad_sch")) if DATA_RAW.exists() else []
     demo_files = sorted(DEMO_DIR.glob("*.kicad_sch")) if DEMO_DIR.exists() else []
@@ -465,10 +529,14 @@ def main() -> int:
         print("⚠  No .kicad_sch files found — check data/raw/ and demo/")
         return 1
 
-    parser_files = random.sample(all_raw, min(n_parser, len(all_raw))) if all_raw else demo_files
+    parser_files = all_raw if (not args.quick and all_raw) else (
+        random.sample(all_raw, min(n_parser, len(all_raw))) if all_raw else demo_files
+    )
     infer_files = random.sample(all_raw, min(n_infer, len(all_raw))) if all_raw else demo_files
     svg_files = demo_files + random.sample(all_raw, min(n_svg, len(all_raw)))
-    writer_files = random.sample(all_raw or demo_files, min(n_writer, len(all_raw or demo_files)))
+    # Prefer demo_files + raw files for writer so we guarantee anchor chips
+    writer_pool = demo_files + random.sample(all_raw, min(n_writer, len(all_raw))) if all_raw else demo_files
+    writer_files = writer_pool[: max(n_writer, len(demo_files))]
 
     print(f"Pin-Pointer — Full Fuzzer {'(quick mode)' if args.quick else ''}")
     print(f"  raw={len(all_raw)}, sym_libs={len(sym_files)}, demo={len(demo_files)}")
@@ -486,11 +554,11 @@ def main() -> int:
     if "A" in suites:
         all_stats.append(suite_a(parser_files, args.verbose))
     if "B" in suites:
-        all_stats.append(suite_b(sym_files, sym_per_lib, args.verbose))
+        all_stats.append(suite_b(sym_files, sym_per_lib, args.verbose, netlist_libs=netlist_libs))
     if "C" in suites:
         all_stats.append(suite_c(infer_files, engine, args.verbose))
     if "D" in suites:
-        all_stats.append(suite_d(writer_files, args.verbose))
+        all_stats.append(suite_d(writer_files, engine.anchors, args.verbose))
     if "E" in suites:
         all_stats.append(suite_e(infer_files, engine, args.verbose))
     if "F" in suites:

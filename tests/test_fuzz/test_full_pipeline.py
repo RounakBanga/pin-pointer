@@ -197,3 +197,67 @@ def test_suggest_latency(infer_sample, engine):
 
     p95 = sorted(lats)[int(len(lats) * 0.95)]
     assert p95 < 30.0, f"Warm suggest p95={p95:.1f}ms ≥ 30ms regression threshold"
+
+
+def test_svg_cache_eviction():
+    from pinpointer.service.engine import (
+        _SVG_CACHE_DIR,
+        _SVG_CACHE_MAX_FILES,
+        _content_hash,
+        _svg_cache_path,
+        store_svg_cache,
+    )
+
+    created: list[Path] = []
+    try:
+        for i in range(_SVG_CACHE_MAX_FILES + 3):
+            content = f"<synthetic_cache_test_{i}>"
+            store_svg_cache(content, f"<svg>{i}</svg>")
+            created.append(_svg_cache_path(_content_hash(content)))
+        cached_files = list(_SVG_CACHE_DIR.glob("*.svg"))
+        assert len(cached_files) <= _SVG_CACHE_MAX_FILES
+    finally:
+        for p in created:
+            p.unlink(missing_ok=True)
+
+
+@pytest.mark.skipif(
+    not Path("/usr/share/kicad/symbols/Device.kicad_sym").exists(),
+    reason="KiCad symbol libraries not installed",
+)
+def test_writer_all_families_smoke(tmp_path):
+    import shutil
+
+    from pinpointer.kicad.writer import apply_suggestion
+
+    demo = DEMO_DIR / "sample_esp32_audio.kicad_sch"
+    if not demo.exists():
+        pytest.skip("Demo schematic not found")
+
+    work = tmp_path / "sample.kicad_sch"
+    shutil.copy2(demo, work)
+    families = [
+        "resistor", "capacitor", "inductor", "ferrite",
+        "led", "diode", "tvs_esd", "switch", "crystal", "transistor", "connector",
+    ]
+    for fam in families:
+        res = apply_suggestion(work, "U1", "EN", f"{fam}:generic:generic", dry_run=True)
+        assert res.diff_text and res.new_refs, f"dry_run failed for {fam}: {res.message}"
+
+
+def test_canvas_controls_offscreen():
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from pinpointer.desktop.canvas import SchematicCanvas
+
+    _app = QApplication.instance() or QApplication(sys.argv)
+    canvas = SchematicCanvas()
+    canvas.set_crosshair_visible(True)
+    assert canvas.show_crosshair is True
+    canvas.set_hotspots_visible(False)
+    assert canvas.show_hotspots is False
+    canvas.set_ghosts_enabled(False)
+    assert canvas.show_ghosts is False

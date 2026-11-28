@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 # process restarts and is shared across tabs / multiple app launches.
 # ---------------------------------------------------------------------------
 _SVG_CACHE_DIR = Path.home() / ".cache" / "pinpointer" / "svg"
+_SVG_CACHE_MAX_FILES = 30
 
 
 def _svg_cache_path(content_hash: str) -> Path:
@@ -52,6 +53,7 @@ def get_cached_svg(content: str) -> str | None:
     p = _svg_cache_path(h)
     if p.exists():
         try:
+            p.touch(exist_ok=True)
             return p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             pass
@@ -59,11 +61,15 @@ def get_cached_svg(content: str) -> str | None:
 
 
 def store_svg_cache(content: str, svg: str) -> None:
-    """Persist *svg* to the disk cache keyed by a hash of *content*."""
+    """Persist *svg* to the disk cache keyed by a hash of *content*, evicting oldest entries."""
     try:
         _SVG_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         h = _content_hash(content)
         _svg_cache_path(h).write_text(svg, encoding="utf-8")
+        cached = sorted(_SVG_CACHE_DIR.glob("*.svg"), key=lambda p: p.stat().st_mtime)
+        while len(cached) > _SVG_CACHE_MAX_FILES:
+            victim = cached.pop(0)
+            victim.unlink(missing_ok=True)
     except OSError:
         pass  # cache write failure is non-fatal
 
@@ -85,7 +91,7 @@ def invalidate_svg_cache_for_path(path: Path) -> None:
         pass
 
 
-def export_kicad_svg(content: str, include_sheet: bool = True) -> str | None:
+def export_kicad_svg(content: str, include_sheet: bool = True, use_cache: bool = True) -> str | None:
     """Export schematic content to SVG using kicad-cli.
 
     Results are cached on disk keyed by a Blake2b hash of *content*.
@@ -95,10 +101,11 @@ def export_kicad_svg(content: str, include_sheet: bool = True) -> str | None:
     dialog.
     """
     # --- cache lookup ---
-    cached = get_cached_svg(content)
-    if cached:
-        logger.debug("export_kicad_svg: cache hit")
-        return cached
+    if use_cache:
+        cached = get_cached_svg(content)
+        if cached:
+            logger.debug("export_kicad_svg: cache hit")
+            return cached
 
     try:
         # Suppress kicad-cli Qt GUI: set offscreen platform + clear DISPLAY.
@@ -134,7 +141,8 @@ def export_kicad_svg(content: str, include_sheet: bool = True) -> str | None:
                     svg = svgs[0].read_text(encoding="utf-8", errors="replace") if svgs else None
 
                 if svg:
-                    store_svg_cache(content, svg)
+                    if use_cache:
+                        store_svg_cache(content, svg)
                     return svg
     except Exception as e:
         logger.debug(f"kicad-cli SVG export failed: {e}")
