@@ -142,7 +142,7 @@ def _check_collision(design, x: float, y: float, min_part_dist: float = 7.62, mi
 
 
 def _create_backup(design_path: Path) -> Path:
-    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
     bak_path = design_path.parent / f"{design_path.name}.pinpointer.bak.{ts}"
     shutil.copy2(design_path, bak_path)
     # Keep last 20 backups

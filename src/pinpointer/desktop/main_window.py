@@ -17,10 +17,17 @@ from PySide6.QtCore import QFileSystemWatcher, QPoint, QSize, Qt, QThread, QTime
 from PySide6.QtGui import QFontDatabase, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
+    QDialog,
+    QDialogButtonBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QSplitter,
     QStatusBar,
@@ -33,6 +40,18 @@ from PySide6.QtWidgets import (
 )
 
 from ..kicad.discovery import discover_active_schematic, is_open_in_kicad
+from ..kicad.editor import (
+    add_junction,
+    add_label,
+    add_no_connect,
+    add_power_port,
+    add_text,
+    add_wire,
+    create_blank_schematic,
+    delete_item_near,
+    place_symbol,
+    search_installed_symbols,
+)
 from ..kicad.writer import apply_suggestion, restore_backup
 from ..omission.detector import detect_omissions
 from ..parse import ParsedDesign, parse_schematic
@@ -116,6 +135,49 @@ class FileLoaderThread(QThread):
         })
 
 
+class SymbolPickerDialog(QDialog):
+    """Fast searchable symbol picker across all installed KiCad .kicad_sym libraries."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Choose Symbol (KiCad Libraries)")
+        self.resize(440, 460)
+        self.selected: tuple[str, str, Path] | None = None
+
+        lay = QVBoxLayout(self)
+        self._search = QLineEdit(self)
+        self._search.setPlaceholderText("Search e.g. R, C, ESP32, AMS1117, STM32, LED, USB_C…")
+        self._search.textChanged.connect(self._refresh)
+        lay.addWidget(self._search)
+
+        self._list = QListWidget(self)
+        self._list.itemDoubleClicked.connect(lambda _: self.accept())
+        lay.addWidget(self._list, 1)
+
+        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self)
+        btns.accepted.connect(self.accept)
+        btns.rejected.connect(self.reject)
+        lay.addWidget(btns)
+
+        self._refresh("")
+        self._search.setFocus()
+
+    def _refresh(self, query: str) -> None:
+        self._list.clear()
+        for lib, sym, path in search_installed_symbols(query, limit=100):
+            item = QListWidgetItem(f"{lib}:{sym}")
+            item.setData(Qt.UserRole, (lib, sym, path))
+            self._list.addItem(item)
+        if self._list.count() > 0:
+            self._list.setCurrentRow(0)
+
+    def accept(self) -> None:
+        cur = self._list.currentItem()
+        if cur is not None:
+            self.selected = cur.data(Qt.UserRole)
+        super().accept()
+
+
 class PinPointerWindow(QMainWindow):
     """Main native desktop window for Pin-Pointer."""
 
@@ -148,6 +210,9 @@ class PinPointerWindow(QMainWindow):
         self._active_hover: tuple[str, dict[str, Any]] | None = None
         self._undo_stack: list[tuple[Path, str]] = []  # (path, backup_path)
         self._suggestions_enabled = True
+        self._pending_symbol: tuple[str, str, Path] | None = None
+        self._pending_power_rail: str = "GND"
+        self._tool_buttons: dict[str, QToolButton] = {}
         self._apply_callback = self._apply_suggestion_to_file
         self._file_loader: FileLoaderThread | None = None
 
@@ -240,7 +305,7 @@ class PinPointerWindow(QMainWindow):
         self.addToolBar(Qt.TopToolBarArea, tb)
 
         top_buttons = [
-            ("add_document", "New Schematic", None),
+            ("add_document", "New Schematic", self._new_schematic_dialog),
             ("small_folder", "Open Schematic (Ctrl+O)", self._open_file_dialog),
             ("save", "Revert / Reload from Disk", lambda: self.current_path and self.load_file(self.current_path)),
             ("sheetset", "Page Settings", None),
@@ -407,6 +472,9 @@ class PinPointerWindow(QMainWindow):
         self.canvas.pin_clicked.connect(self._on_pin_clicked)
         self.canvas.canvas_clicked.connect(self._on_canvas_clicked)
         self.canvas.cursor_moved_mm.connect(self._on_cursor_moved)
+        self.canvas.wire_completed.connect(self._on_wire_completed)
+        self.canvas.tool_clicked_mm.connect(self._on_tool_clicked_mm)
+        self.canvas.tool_cancelled.connect(lambda: self._activate_tool("select"))
         cw_lay.addWidget(self.canvas, 1)
 
         splitter.addWidget(center_wrap)
@@ -424,32 +492,34 @@ class PinPointerWindow(QMainWindow):
         r_lay = QVBoxLayout(right_strip)
         r_lay.setContentsMargins(2, 6, 2, 6)
         r_lay.setSpacing(3)
+        self._tool_group = QButtonGroup(self)
+        self._tool_group.setExclusive(True)
         right_tools = [
-            ("cursor", "Select / Hover Pins", True),
-            ("net_highlight_schematic", "Highlight Net", False),
-            ("add_component", "Add Symbol (hover pin -> click suggestion)", False),
-            ("add_power", "Add Power Port", False),
-            ("add_line", "Draw Wire", False),
-            ("add_bus", "Draw Bus", False),
-            ("add_glabel", "Add Global Label", False),
-            ("add_hierar_pin", "Add Hierarchical Label", False),
-            ("add_junction", "Add Junction", False),
-            ("noconn", "Add No-Connect Flag", False),
-            ("text", "Add Text", False),
-            ("add_rectangle", "Draw Rectangle", False),
-            ("add_circle", "Draw Circle", False),
-            ("add_arc", "Draw Arc", False),
-            ("add_graphical_polygon", "Draw Polygon", False),
-            ("delete", "Delete", False),
+            ("cursor", "Select / Hover Pins (Esc)", "select", True),
+            ("net_highlight_schematic", "Highlight Net", "net_highlight", False),
+            ("add_component", "Add Symbol (A)", "place_symbol", False),
+            ("add_power", "Add Power Port (P)", "power", False),
+            ("add_line", "Draw Wire (W)", "wire", False),
+            ("add_bus", "Draw Bus (uses Wire)", "wire", False),
+            ("add_glabel", "Add Global Label", "glabel", False),
+            ("add_hierar_pin", "Add Label", "label", False),
+            ("add_junction", "Add Junction (J)", "junction", False),
+            ("noconn", "Add No-Connect Flag (Q)", "noconn", False),
+            ("text", "Add Text (T)", "text", False),
+            ("delete", "Delete Item (Del)", "delete", False),
         ]
-        for icon_name, tip, checked in right_tools:
+        for icon_name, tip, mode, checked in right_tools:
             rb = QToolButton(right_strip)
             rb.setIcon(_kicon(icon_name))
             rb.setIconSize(QSize(20, 20))
             rb.setToolTip(tip)
+            rb.setCheckable(True)
             if checked:
-                rb.setCheckable(True)
                 rb.setChecked(True)
+            if mode not in self._tool_buttons:
+                self._tool_buttons[mode] = rb
+            self._tool_group.addButton(rb)
+            rb.clicked.connect(lambda _=False, m=mode: self._activate_tool(m))
             r_lay.addWidget(rb)
         r_lay.addStretch(1)
         outer.addWidget(right_strip)
@@ -481,8 +551,15 @@ class PinPointerWindow(QMainWindow):
 
     def _setup_shortcuts(self) -> None:
         QShortcut(QKeySequence("F"), self, self.canvas.fit_circuit)
-        QShortcut(QKeySequence("Escape"), self, self.dismiss_card)
+        QShortcut(QKeySequence("Escape"), self, lambda: (self.dismiss_card(), self._activate_tool("select")))
         QShortcut(QKeySequence("I"), self, self.card.toggle_evidence)
+        QShortcut(QKeySequence("W"), self, lambda: self._activate_tool("wire"))
+        QShortcut(QKeySequence("A"), self, lambda: self._activate_tool("place_symbol"))
+        QShortcut(QKeySequence("P"), self, lambda: self._activate_tool("power"))
+        QShortcut(QKeySequence("J"), self, lambda: self._activate_tool("junction"))
+        QShortcut(QKeySequence("Q"), self, lambda: self._activate_tool("noconn"))
+        QShortcut(QKeySequence("T"), self, lambda: self._activate_tool("text"))
+        QShortcut(QKeySequence("Delete"), self, lambda: self._activate_tool("delete"))
         QShortcut(QKeySequence("Ctrl+O"), self, self._open_file_dialog)
         QShortcut(QKeySequence("Ctrl+F"), self, self._find_pin_dialog)
         QShortcut(QKeySequence("Ctrl+C"), self, self._copy_active_suggestion)
@@ -557,6 +634,122 @@ class PinPointerWindow(QMainWindow):
         super().resizeEvent(event)
         if self._toast.isVisible():
             self._toast.move(14, max(12, self.canvas.height() - self._toast.height() - 14))
+
+    def _new_schematic_dialog(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Create New KiCad Schematic", str(self.root_dir / "untitled.kicad_sch"),
+            "KiCad Schematic (*.kicad_sch)",
+        )
+        if path:
+            p = Path(path)
+            if p.suffix != ".kicad_sch":
+                p = p.with_suffix(".kicad_sch")
+            create_blank_schematic(p)
+            self.load_file(p)
+            self.show_toast(f"Created {p.name}")
+
+    def _activate_tool(self, mode: str) -> None:
+        if mode == "place_symbol":
+            dlg = SymbolPickerDialog(self)
+            if dlg.exec() == QDialog.Accepted and dlg.selected is not None:
+                self._pending_symbol = dlg.selected
+                lib, sym, _ = dlg.selected
+                self.show_toast(f"Click canvas to place {lib}:{sym} (Esc/right-click to cancel)")
+            else:
+                mode = "select"
+        elif mode == "power":
+            rails = ["GND", "+3V3", "+5V", "VCC", "+3.3V", "VBUS"]
+            rail, ok = QInputDialog.getItem(self, "Add Power Port", "Power rail:", rails, 0, True)
+            if ok and rail.strip():
+                self._pending_power_rail = rail.strip()
+                self.show_toast(f"Click canvas to place {self._pending_power_rail} (Esc to cancel)")
+            else:
+                mode = "select"
+        elif mode == "wire":
+            self.show_toast("Wire tool: click start & end points (Esc/right-click to finish)")
+        elif mode == "delete":
+            self.show_toast("Delete tool: click near a wire, label, or symbol to remove")
+        elif mode == "net_highlight":
+            self.show_toast("Highlight Net: click a pin to highlight its net")
+
+        btn = self._tool_buttons.get(mode)
+        if btn and not btn.isChecked():
+            btn.setChecked(True)
+        self.canvas.set_tool_mode(mode)
+
+    def _apply_editor_result(self, res) -> None:
+        if not res.applied:
+            self.show_toast(res.message)
+            return
+        if res.backup_path and self.current_path:
+            self._undo_stack.append((self.current_path, res.backup_path))
+        if self.current_path:
+            invalidate_svg_cache_for_path(self.current_path)
+            self.load_file(self.current_path, preserve_view=True)
+        self.show_toast(f"{res.message} · Ctrl+Z to undo")
+
+    def _on_wire_completed(self, x1: float, y1: float, x2: float, y2: float) -> None:
+        if not self.current_path:
+            self.show_toast("Open or create a schematic first")
+            return
+        try:
+            res = add_wire(self.current_path, x1, y1, x2, y2, orthogonal=True)
+            self._apply_editor_result(res)
+        except Exception as e:
+            self.show_toast(f"Wire failed: {e}")
+
+    def _on_tool_clicked_mm(self, x_mm: float, y_mm: float) -> None:
+        if not self.current_path:
+            self.show_toast("Open or create a schematic first")
+            return
+        mode = self.canvas._tool_mode
+        try:
+            if mode == "place_symbol" and self._pending_symbol is not None:
+                lib, sym, spath = self._pending_symbol
+                self._apply_editor_result(place_symbol(self.current_path, x_mm, y_mm, lib, sym, spath))
+            elif mode == "power":
+                self._apply_editor_result(add_power_port(self.current_path, x_mm, y_mm, self._pending_power_rail))
+            elif mode in ("glabel", "label"):
+                txt, ok = QInputDialog.getText(self, "Add Net Label", "Label name:")
+                if ok and txt.strip():
+                    self._apply_editor_result(add_label(self.current_path, x_mm, y_mm, txt, global_label=(mode == "glabel")))
+            elif mode == "junction":
+                self._apply_editor_result(add_junction(self.current_path, x_mm, y_mm))
+            elif mode == "noconn":
+                self._apply_editor_result(add_no_connect(self.current_path, x_mm, y_mm))
+            elif mode == "text":
+                txt, ok = QInputDialog.getText(self, "Add Text", "Text:")
+                if ok and txt.strip():
+                    self._apply_editor_result(add_text(self.current_path, x_mm, y_mm, txt))
+            elif mode == "delete":
+                self._apply_editor_result(delete_item_near(self.current_path, x_mm, y_mm))
+            elif mode == "net_highlight":
+                self._highlight_net_at(x_mm, y_mm)
+        except Exception as e:
+            self.show_toast(f"Edit failed: {e}")
+
+    def _highlight_net_at(self, x_mm: float, y_mm: float) -> None:
+        if not self.current_design:
+            return
+        best_pin = None
+        best_d = 6.0
+        for p in self.current_design.pins:
+            d = ((p.x - x_mm) ** 2 + (p.y - y_mm) ** 2) ** 0.5
+            if d < best_d:
+                best_d = d
+                best_pin = p
+        if best_pin is None or best_pin.pin_id not in self.current_design.pin_net:
+            self.canvas.show_net_highlight([])
+            self.show_toast("No connected net found at cursor")
+            return
+        net_id = self.current_design.pin_net[best_pin.pin_id]
+        pts = [
+            (p.x, p.y)
+            for p in self.current_design.pins
+            if self.current_design.pin_net.get(p.pin_id) == net_id
+        ]
+        self.canvas.show_net_highlight(pts)
+        self.show_toast(f"Highlighted net ({len(pts)} pins)")
 
     def _open_file_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Open KiCad Schematic", str(self.root_dir), "KiCad Schematic (*.kicad_sch)")

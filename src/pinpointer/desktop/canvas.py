@@ -131,6 +131,9 @@ class SchematicCanvas(QGraphicsView):
     canvas_clicked = Signal()
 
     cursor_moved_mm = Signal(float, float)
+    tool_clicked_mm = Signal(float, float)
+    wire_completed = Signal(float, float, float, float)
+    tool_cancelled = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -150,12 +153,77 @@ class SchematicCanvas(QGraphicsView):
         self._crop_rect = QRectF(0, 0, 297, 210)
         self._ghost: GhostPreviewItem | None = None
         self._hotspots: list[PinHotspotItem] = []
+        self._tool_mode: str = "select"
+        self._wire_start: QPointF | None = None
+        self._rubber_wire: QGraphicsItemGroup | None = None
+        self._net_highlight: QGraphicsItemGroup | None = None
         self.show_grid = True
         self.show_omissions = True
         self.show_hotspots = True
         self.show_ghosts = True
         self.show_crosshair = False
         self._last_cursor_mm: QPointF | None = None
+
+    @staticmethod
+    def _snap_mm(val: float, grid: float = 1.27) -> float:
+        return round(round(val / grid) * grid, 4)
+
+    def set_tool_mode(self, mode: str) -> None:
+        self._tool_mode = mode
+        self._clear_rubber_wire()
+        self._wire_start = None
+        if mode == "select":
+            self.setDragMode(QGraphicsView.ScrollHandDrag)
+            self.viewport().unsetCursor()
+        else:
+            self.setDragMode(QGraphicsView.NoDrag)
+            self.viewport().setCursor(Qt.CrossCursor)
+
+    def _clear_rubber_wire(self) -> None:
+        if self._rubber_wire is not None:
+            self._scene.removeItem(self._rubber_wire)
+            self._rubber_wire = None
+
+    def _update_rubber_wire(self, cur: QPointF) -> None:
+        self._clear_rubber_wire()
+        if self._wire_start is None:
+            return
+        x1, y1 = self._wire_start.x(), self._wire_start.y()
+        x2, y2 = self._snap_mm(cur.x()), self._snap_mm(cur.y())
+        grp = QGraphicsItemGroup()
+        grp.setZValue(25)
+        pen = QPen(QColor("#246A3B"), 0.45, Qt.DashLine)
+        if abs(x1 - x2) > 0.01 and abs(y1 - y2) > 0.01:
+            l1 = QGraphicsLineItem(x1, y1, x2, y1)
+            l2 = QGraphicsLineItem(x2, y1, x2, y2)
+            l1.setPen(pen)
+            l2.setPen(pen)
+            grp.addToGroup(l1)
+            grp.addToGroup(l2)
+        else:
+            l1 = QGraphicsLineItem(x1, y1, x2, y2)
+            l1.setPen(pen)
+            grp.addToGroup(l1)
+        self._rubber_wire = grp
+        self._scene.addItem(grp)
+
+    def show_net_highlight(self, points: list[tuple[float, float]]) -> None:
+        if self._net_highlight is not None:
+            self._scene.removeItem(self._net_highlight)
+            self._net_highlight = None
+        if not points:
+            return
+        grp = QGraphicsItemGroup()
+        grp.setZValue(18)
+        pen = QPen(QColor("#E06C1F"), 0.55)
+        brush = QBrush(QColor(224, 108, 31, 60))
+        for px, py in points:
+            dot = QGraphicsEllipseItem(px - 1.6, py - 1.6, 3.2, 3.2)
+            dot.setPen(pen)
+            dot.setBrush(brush)
+            grp.addToGroup(dot)
+        self._net_highlight = grp
+        self._scene.addItem(grp)
 
     def set_grid_visible(self, visible: bool) -> None:
         self.show_grid = visible
@@ -229,6 +297,8 @@ class SchematicCanvas(QGraphicsView):
         pt = self.mapToScene(event.pos())
         self._last_cursor_mm = pt
         self.cursor_moved_mm.emit(pt.x(), pt.y())
+        if self._tool_mode == "wire" and self._wire_start is not None:
+            self._update_rubber_wire(pt)
         if self.show_crosshair:
             self.viewport().update()
         super().mouseMoveEvent(event)
@@ -247,6 +317,9 @@ class SchematicCanvas(QGraphicsView):
         self._scene.clear()
         self._hotspots.clear()
         self._ghost = None
+        self._rubber_wire = None
+        self._net_highlight = None
+        self._wire_start = None
 
         self._svg_renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")), self)
         self._svg_item = QGraphicsSvgItem()
@@ -306,6 +379,29 @@ class SchematicCanvas(QGraphicsView):
         super().mouseDoubleClickEvent(event)
 
     def mousePressEvent(self, event):
+        if self._tool_mode != "select":
+            if event.button() == Qt.RightButton:
+                self._clear_rubber_wire()
+                self._wire_start = None
+                self.tool_cancelled.emit()
+                event.accept()
+                return
+            if event.button() == Qt.LeftButton:
+                pt = self.mapToScene(event.pos())
+                sx, sy = self._snap_mm(pt.x()), self._snap_mm(pt.y())
+                if self._tool_mode == "wire":
+                    if self._wire_start is None:
+                        self._wire_start = QPointF(sx, sy)
+                        self._update_rubber_wire(self._wire_start)
+                    else:
+                        x1, y1 = self._wire_start.x(), self._wire_start.y()
+                        self._clear_rubber_wire()
+                        self._wire_start = None
+                        self.wire_completed.emit(x1, y1, sx, sy)
+                else:
+                    self.tool_clicked_mm.emit(sx, sy)
+                event.accept()
+                return
         item = self.itemAt(event.pos())
         if not isinstance(item, PinHotspotItem):
             self.canvas_clicked.emit()
