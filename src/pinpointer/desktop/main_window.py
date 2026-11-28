@@ -127,45 +127,52 @@ class PinPointerWindow(QMainWindow):
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
 
-        # Slim white top bar matching docs/design/mockup.jpg (36px, flat, 1px bottom border)
+        # Slim white top bar matching docs/design/mockup.jpg (52px, centered icon+label tools)
         self._hud = QFrame(central)
-        self._hud.setFixedHeight(38)
+        self._hud.setFixedHeight(52)
         self._hud.setStyleSheet(
             "QFrame { background: #FFFFFF; border-bottom: 1px solid #CFC6B2; }"
         )
         hud_lay = QHBoxLayout(self._hud)
-        hud_lay.setContentsMargins(14, 0, 14, 0)
-        hud_lay.setSpacing(10)
+        hud_lay.setContentsMargins(14, 4, 14, 4)
+        hud_lay.setSpacing(6)
 
-        self._title_lbl = QLabel("Pin-Pointer · No schematic", self._hud)
+        menu_lbl = QLabel("☰", self._hud)
+        menu_lbl.setStyleSheet("color: #221F1B; font-size: 16px; border: none; background: transparent; padding-right: 4px;")
+        hud_lay.addWidget(menu_lbl)
+
+        self._title_lbl = QLabel("Pin-Pointer · Schematic", self._hud)
         self._title_lbl.setStyleSheet(
-            "color: #221F1B; font-family: 'Public Sans', sans-serif; font-size: 12px; font-weight: 600; border: none; background: transparent;"
+            "color: #221F1B; font-family: 'Public Sans', sans-serif; font-size: 13px; font-weight: 500; border: none; background: transparent;"
         )
         hud_lay.addWidget(self._title_lbl)
         hud_lay.addStretch(1)
 
-        from PySide6.QtWidgets import QPushButton
+        from PySide6.QtWidgets import QToolButton
         btn_style = (
-            "QPushButton { background: transparent; color: #221F1B; border: 1px solid transparent; "
-            "border-radius: 4px; padding: 3px 8px; font-family: 'Public Sans', sans-serif; font-size: 11px; }"
-            "QPushButton:hover { background: #F5F0E1; border-color: #CFC6B2; }"
+            "QToolButton { background: transparent; color: #221F1B; border: 1px solid transparent; "
+            "border-radius: 4px; padding: 3px 9px; font-family: 'Public Sans', sans-serif; font-size: 10px; }"
+            "QToolButton:hover { background: #F5F0E1; border-color: #CFC6B2; }"
         )
-        for label, cb in [
-            ("Zoom In", lambda: self.canvas.scale(1.2, 1.2)),
-            ("Zoom Out", lambda: self.canvas.scale(1 / 1.2, 1 / 1.2)),
-            ("Fit", lambda: self.canvas.fit_circuit()),
-            ("Open", self._open_file_dialog),
-            ("Undo", self._undo_last),
+        for icon_txt, label, cb in [
+            ("↶", "Undo", self._undo_last),
+            ("⊕", "Zoom In", lambda: self.canvas.scale(1.2, 1.2)),
+            ("⊖", "Zoom Out", lambda: self.canvas.scale(1 / 1.2, 1 / 1.2)),
+            ("✥", "Fit", lambda: self.canvas.fit_circuit()),
+            ("＋", "Open", self._open_file_dialog),
         ]:
-            b = QPushButton(label, self._hud)
+            b = QToolButton(self._hud)
+            b.setText(f"{icon_txt}\n{label}")
             b.setStyleSheet(btn_style)
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(cb)
             hud_lay.addWidget(b)
 
+        hud_lay.addStretch(1)
+
         self._status_pill = QLabel("Warming up", self._hud)
         self._status_pill.setStyleSheet(
-            "color: #A65E00; background: #FDF1DC; border-radius: 4px; padding: 2px 8px; "
+            "color: #A65E00; background: #FDF1DC; border-radius: 4px; padding: 3px 8px; "
             "font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; border: none;"
         )
         hud_lay.addWidget(self._status_pill)

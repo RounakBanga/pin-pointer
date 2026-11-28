@@ -39,7 +39,7 @@ class PinHotspotItem(QGraphicsEllipseItem):
         on_leave,
         on_click,
     ):
-        r = 1.6  # mm radius
+        r = 1.1  # mm radius (clean subtle pin ring)
         super().__init__(-r, -r, 2 * r, 2 * r)
         self.chip_ref = chip_ref
         self.pin_info = pin_info
@@ -58,11 +58,11 @@ class PinHotspotItem(QGraphicsEllipseItem):
 
     def _update_style(self, active: bool) -> None:
         if active:
-            self.setPen(QPen(QColor("#841F27"), 0.5))
-            self.setBrush(QBrush(QColor(132, 31, 39, 55)))
-        elif self.has_omission:
-            # Hollow maroon ring visible without hovering (§6.5)
             self.setPen(QPen(QColor("#841F27"), 0.45))
+            self.setBrush(QBrush(QColor(132, 31, 39, 45)))
+        elif self.has_omission:
+            # Subtle hollow maroon marker visible without hovering (§6.5)
+            self.setPen(QPen(QColor("#841F27"), 0.25))
             self.setBrush(QBrush(Qt.NoBrush))
         else:
             self.setPen(QPen(Qt.NoPen))
