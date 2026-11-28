@@ -127,36 +127,56 @@ class PinPointerWindow(QMainWindow):
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
 
-        self.canvas = SchematicCanvas(central)
-        self.canvas.pin_hovered.connect(self._on_pin_hovered)
-        self.canvas.pin_left.connect(self._on_pin_left)
-        self.canvas.pin_clicked.connect(self._on_pin_clicked)
-        self.canvas.canvas_clicked.connect(self._on_canvas_clicked)
-        root_lay.addWidget(self.canvas)
-
-        # Slim floating top-left title + status pill (§7.2 — no big toolbars/sidebars)
-        self._hud = QFrame(self.canvas)
+        # Slim white top bar matching docs/design/mockup.jpg (36px, flat, 1px bottom border)
+        self._hud = QFrame(central)
+        self._hud.setFixedHeight(38)
         self._hud.setStyleSheet(
-            "QFrame { background: rgba(255, 255, 255, 235); border: 1px solid #CFC6B2; border-radius: 6px; }"
+            "QFrame { background: #FFFFFF; border-bottom: 1px solid #CFC6B2; }"
         )
         hud_lay = QHBoxLayout(self._hud)
-        hud_lay.setContentsMargins(10, 5, 10, 5)
-        hud_lay.setSpacing(8)
+        hud_lay.setContentsMargins(14, 0, 14, 0)
+        hud_lay.setSpacing(10)
 
         self._title_lbl = QLabel("Pin-Pointer · No schematic", self._hud)
         self._title_lbl.setStyleSheet(
             "color: #221F1B; font-family: 'Public Sans', sans-serif; font-size: 12px; font-weight: 600; border: none; background: transparent;"
         )
         hud_lay.addWidget(self._title_lbl)
+        hud_lay.addStretch(1)
+
+        from PySide6.QtWidgets import QPushButton
+        btn_style = (
+            "QPushButton { background: transparent; color: #221F1B; border: 1px solid transparent; "
+            "border-radius: 4px; padding: 3px 8px; font-family: 'Public Sans', sans-serif; font-size: 11px; }"
+            "QPushButton:hover { background: #F5F0E1; border-color: #CFC6B2; }"
+        )
+        for label, cb in [
+            ("Zoom In", lambda: self.canvas.scale(1.2, 1.2)),
+            ("Zoom Out", lambda: self.canvas.scale(1 / 1.2, 1 / 1.2)),
+            ("Fit", lambda: self.canvas.fit_circuit()),
+            ("Open", self._open_file_dialog),
+            ("Undo", self._undo_last),
+        ]:
+            b = QPushButton(label, self._hud)
+            b.setStyleSheet(btn_style)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(cb)
+            hud_lay.addWidget(b)
 
         self._status_pill = QLabel("Warming up", self._hud)
         self._status_pill.setStyleSheet(
-            "color: #A65E00; background: #FDF1DC; border-radius: 4px; padding: 2px 7px; "
+            "color: #A65E00; background: #FDF1DC; border-radius: 4px; padding: 2px 8px; "
             "font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; border: none;"
         )
         hud_lay.addWidget(self._status_pill)
-        self._hud.adjustSize()
-        self._hud.move(14, 12)
+        root_lay.addWidget(self._hud)
+
+        self.canvas = SchematicCanvas(central)
+        self.canvas.pin_hovered.connect(self._on_pin_hovered)
+        self.canvas.pin_left.connect(self._on_pin_left)
+        self.canvas.pin_clicked.connect(self._on_pin_clicked)
+        self.canvas.canvas_clicked.connect(self._on_canvas_clicked)
+        root_lay.addWidget(self.canvas, 1)
 
         # Floating 3-row suggestion card (child of canvas viewport)
         self.card = SuggestionCard(self.canvas.viewport())

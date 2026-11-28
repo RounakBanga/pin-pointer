@@ -132,9 +132,12 @@ def _load_footprints_cfg() -> dict[str, Any]:
     return {}
 
 
-def _check_collision(design_pins: list, x: float, y: float, min_dist: float = 1.0) -> bool:
-    for p in design_pins:
-        if abs(p.x - x) < min_dist and abs(p.y - y) < min_dist:
+def _check_collision(design, x: float, y: float, min_part_dist: float = 7.62, min_pin_dist: float = 2.54) -> bool:
+    for p in design.pins:
+        if abs(p.x - x) < min_pin_dist and abs(p.y - y) < min_pin_dist:
+            return True
+    for pt in design.parts:
+        if abs(pt.x - x) < min_part_dist and abs(pt.y - y) < min_part_dist:
             return True
     return False
 
@@ -200,14 +203,17 @@ def apply_suggestion(
     family = parts_lbl[0]
     role = parts_lbl[1] if len(parts_lbl) > 1 else ""
 
-    supported = {"resistor", "capacitor", "led", "diode", "tvs_esd"}
+    supported = {
+        "resistor", "capacitor", "inductor", "ferrite",
+        "led", "diode", "tvs_esd", "switch", "crystal", "transistor",
+    }
     if family not in supported:
         return ApplyResult(
             applied=False,
             new_refs=[],
             backup_path=None,
             diff_text="",
-            message=f"Auto-placement supports passives/diodes; copy {family} manually.",
+            message=f"Auto-placement supports passives/diodes/switches/transistors/crystals; copy {family} manually.",
         )
 
     # Locate target chip & pin
@@ -232,30 +238,34 @@ def apply_suggestion(
     cx = sum(pn.x for pn in chip_pins) / max(1, len(chip_pins))
     dir_x = -1.0 if target_pin.x <= cx else 1.0
 
-    # Find collision-free placement along pin direction on 1.27mm grid
-    px = target_pin.x
-    py = target_pin.y
-    comp_x = _snap_grid(px + dir_x * 10.16)
-    comp_y = _snap_grid(py)
-    for step in range(5):
-        cand_x = _snap_grid(px + dir_x * (10.16 + step * 5.08))
-        if not _check_collision(design.pins, cand_x, comp_y):
-            comp_x = cand_x
-            break
-
-    # Device:R / Device:C pins are at (0, +3.81) and (0, -3.81) in lib space (rot=90 -> x±3.81, y)
-    # Using vertical orientation (rot=0): pin 1 at (comp_x, comp_y - 3.81), pin 2 at (comp_x, comp_y + 3.81)
-    # Using horizontal orientation (rot=90): pin 1 at (comp_x - 3.81, comp_y), pin 2 at (comp_x + 3.81, comp_y)
     cfg = _load_footprints_cfg()
     fp = cfg.get("footprints", {}).get(family, "")
-    val = cfg.get("modal_values", {}).get(label, "10k" if family == "resistor" else "100nF")
+    val = cfg.get("modal_values", {}).get(label)
+    if not val:
+        val = {
+            "resistor": "10k",
+            "capacitor": "100nF",
+            "inductor": "10uH",
+            "ferrite": "FB",
+            "led": "LED",
+            "diode": "1N4148",
+            "tvs_esd": "PESD5V0",
+            "switch": "SW_Push",
+            "crystal": "16MHz",
+            "transistor": "2N3904",
+        }.get(family, family)
 
     lib_map = {
         "resistor": ("Device", "R", "R"),
         "capacitor": ("Device", "C", "C"),
+        "inductor": ("Device", "L", "L"),
+        "ferrite": ("Device", "L", "FB"),
         "led": ("Device", "LED", "D"),
         "diode": ("Device", "D", "D"),
         "tvs_esd": ("Device", "D", "D"),
+        "switch": ("Switch", "SW_Push", "SW"),
+        "crystal": ("Device", "Crystal", "Y"),
+        "transistor": ("Device", "Q_NPN", "Q"),
     }
     lib_prefix, sym_name, ref_prefix = lib_map[family]
     new_ref = _next_free_ref(design_path.parent, ref_prefix)
@@ -265,58 +275,150 @@ def apply_suggestion(
     power_rail = None
     if role == "pullup":
         power_rail = "+3V3"
-    elif role in ("pulldown", "bypass_to_gnd", "crystal_load", "esd_protection"):
+    elif role in ("pulldown", "bypass_to_gnd", "crystal_load", "esd_protection", "user_button", "reset_button", "boot_select"):
         power_rail = "GND"
 
     if power_rail:
         needed_libs.append(("power", power_rail, KICAD_SYM_DIR / "power.kicad_sym"))
 
-    # Place vertical passive below/above pin so pin 2 connects horizontally to target_pin
-    # Pin 2 is at (comp_x, comp_y + 3.81) when rot=0; align comp_y so pin 2 y == py
-    if power_rail == "+3V3":
-        # Pin 2 (bottom) connects to target_pin (py); Pin 1 (top) connects to +3V3
-        comp_y = _snap_grid(py - 3.81)
-        pin_to_chip_y = comp_y + 3.81
-        pin_to_pwr_y = comp_y - 3.81
-        pwr_y = _snap_grid(pin_to_pwr_y - 2.54)
-    else:
-        # Pin 1 (top) connects to target_pin (py); Pin 2 (bottom) connects to GND
-        comp_y = _snap_grid(py + 3.81)
-        pin_to_chip_y = comp_y - 3.81
-        pin_to_pwr_y = comp_y + 3.81
-        pwr_y = _snap_grid(pin_to_pwr_y + 2.54)
+    px = target_pin.x
+    py = target_pin.y
+
+    # Find collision-free (comp_x, comp_y)
+    comp_x = _snap_grid(px + dir_x * 12.7)
+    base_y = _snap_grid(py - 3.81) if power_rail == "+3V3" else _snap_grid(py + 3.81)
+    if family in ("switch", "crystal", "transistor"):
+        base_y = _snap_grid(py)
+    comp_y = base_y
+    for dx_mult in (12.7, 17.78, 22.86, 27.94):
+        found = False
+        for dy_off in (0.0, 7.62, -7.62, 12.7, -12.7):
+            cx_cand = _snap_grid(px + dir_x * dx_mult)
+            cy_cand = _snap_grid(base_y + dy_off)
+            if not _check_collision(design, cx_cand, cy_cand):
+                comp_x, comp_y = cx_cand, cy_cand
+                found = True
+                break
+        if found:
+            break
 
     snippets = []
-    # Component symbol
     u_sym = str(uuid.uuid4())
-    snippets.append(
-        f'  (symbol (lib_id "{lib_prefix}:{sym_name}") (at {comp_x} {comp_y} 0) (unit 1)\n'
-        f'    (in_bom yes) (on_board yes) (dnp no)\n'
-        f'    (uuid "{u_sym}")\n'
-        f'    (property "Reference" "{new_ref}" (at {comp_x + 2.032} {comp_y - 1.27} 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
-        f'    (property "Value" "{val}" (at {comp_x + 2.032} {comp_y + 1.27} 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
-        f'    (property "Footprint" "{fp}" (at {comp_x} {comp_y} 0) (effects (font (size 1.27 1.27)) hide))\n'
-        f'    (pin "1" (uuid "{uuid.uuid4()}"))\n'
-        f'    (pin "2" (uuid "{uuid.uuid4()}"))\n'
-        f'  )'
-    )
 
-    # Wire from target pin to passive pin
-    snippets.append(f'  (wire (pts (xy {px} {py}) (xy {comp_x} {pin_to_chip_y})) (uuid "{uuid.uuid4()}"))')
-
-    if power_rail:
+    if family == "transistor":
+        # Device:Q_NPN has B=(-5.08, 0), C=(2.54, 5.08), E=(2.54, -5.08) in lib space (y-up)
+        # In schematic y-down (rot=0): B=(comp_x - 5.08, comp_y), C=(comp_x + 2.54, comp_y - 5.08), E=(comp_x + 2.54, comp_y + 5.08)
+        b_x, b_y = comp_x - 5.08, comp_y
+        e_x, e_y = comp_x + 2.54, comp_y + 5.08
+        snippets.append(
+            f'  (symbol (lib_id "{lib_prefix}:{sym_name}") (at {comp_x} {comp_y} 0) (unit 1)\n'
+            f'    (in_bom yes) (on_board yes) (dnp no)\n'
+            f'    (uuid "{u_sym}")\n'
+            f'    (property "Reference" "{new_ref}" (at {comp_x + 5.08} {comp_y - 1.27} 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
+            f'    (property "Value" "{val}" (at {comp_x + 5.08} {comp_y + 1.27} 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
+            f'    (property "Footprint" "{fp}" (at {comp_x} {comp_y} 0) (effects (font (size 1.27 1.27)) hide))\n'
+            f'    (pin "B" (uuid "{uuid.uuid4()}"))\n'
+            f'    (pin "C" (uuid "{uuid.uuid4()}"))\n'
+            f'    (pin "E" (uuid "{uuid.uuid4()}"))\n'
+            f'  )'
+        )
+        # Route orthogonal L-wire from target pin to Base (b_x, b_y)
+        if abs(py - b_y) > 0.01:
+            snippets.append(f'  (wire (pts (xy {px} {py}) (xy {b_x} {py})) (uuid "{uuid.uuid4()}"))')
+            snippets.append(f'  (wire (pts (xy {b_x} {py}) (xy {b_x} {b_y})) (uuid "{uuid.uuid4()}"))')
+        else:
+            snippets.append(f'  (wire (pts (xy {px} {py}) (xy {b_x} {b_y})) (uuid "{uuid.uuid4()}"))')
+        # Tie Emitter to GND
+        needed_libs.append(("power", "GND", KICAD_SYM_DIR / "power.kicad_sym"))
         pwr_ref = _next_free_ref(design_path.parent, "#PWR")
         new_refs.append(pwr_ref)
+        pwr_y = _snap_grid(e_y + 2.54)
         snippets.append(
-            f'  (symbol (lib_id "power:{power_rail}") (at {comp_x} {pwr_y} 0) (unit 1)\n'
+            f'  (symbol (lib_id "power:GND") (at {e_x} {pwr_y} 0) (unit 1)\n'
             f'    (in_bom yes) (on_board yes) (dnp no)\n'
             f'    (uuid "{uuid.uuid4()}")\n'
-            f'    (property "Reference" "{pwr_ref}" (at {comp_x} {pwr_y} 0) (effects (font (size 1.27 1.27)) hide))\n'
-            f'    (property "Value" "{power_rail}" (at {comp_x} {pwr_y - 2.54} 0) (effects (font (size 1.27 1.27))))\n'
+            f'    (property "Reference" "{pwr_ref}" (at {e_x} {pwr_y} 0) (effects (font (size 1.27 1.27)) hide))\n'
+            f'    (property "Value" "GND" (at {e_x} {pwr_y + 2.54} 0) (effects (font (size 1.27 1.27))))\n'
             f'    (pin "1" (uuid "{uuid.uuid4()}"))\n'
             f'  )'
         )
-        snippets.append(f'  (wire (pts (xy {comp_x} {pin_to_pwr_y}) (xy {comp_x} {pwr_y})) (uuid "{uuid.uuid4()}"))')
+        snippets.append(f'  (wire (pts (xy {e_x} {e_y}) (xy {e_x} {pwr_y})) (uuid "{uuid.uuid4()}"))')
+    elif family in ("switch", "crystal"):
+        offset_x = 5.08 if family == "switch" else 3.81
+        p1_x, p1_y = comp_x - offset_x, comp_y
+        p2_x, p2_y = comp_x + offset_x, comp_y
+        near_x, far_x = (p2_x, p1_x) if dir_x < 0 else (p1_x, p2_x)
+        snippets.append(
+            f'  (symbol (lib_id "{lib_prefix}:{sym_name}") (at {comp_x} {comp_y} 0) (unit 1)\n'
+            f'    (in_bom yes) (on_board yes) (dnp no)\n'
+            f'    (uuid "{u_sym}")\n'
+            f'    (property "Reference" "{new_ref}" (at {comp_x} {comp_y - 3.81} 0) (effects (font (size 1.27 1.27))))\n'
+            f'    (property "Value" "{val}" (at {comp_x} {comp_y + 3.81} 0) (effects (font (size 1.27 1.27))))\n'
+            f'    (property "Footprint" "{fp}" (at {comp_x} {comp_y} 0) (effects (font (size 1.27 1.27)) hide))\n'
+            f'    (pin "1" (uuid "{uuid.uuid4()}"))\n'
+            f'    (pin "2" (uuid "{uuid.uuid4()}"))\n'
+            f'  )'
+        )
+        if abs(py - comp_y) > 0.01:
+            snippets.append(f'  (wire (pts (xy {px} {py}) (xy {near_x} {py})) (uuid "{uuid.uuid4()}"))')
+            snippets.append(f'  (wire (pts (xy {near_x} {py}) (xy {near_x} {comp_y})) (uuid "{uuid.uuid4()}"))')
+        else:
+            snippets.append(f'  (wire (pts (xy {px} {py}) (xy {near_x} {comp_y})) (uuid "{uuid.uuid4()}"))')
+        if power_rail:
+            pwr_ref = _next_free_ref(design_path.parent, "#PWR")
+            new_refs.append(pwr_ref)
+            pwr_y = _snap_grid(comp_y + 3.81)
+            snippets.append(
+                f'  (symbol (lib_id "power:{power_rail}") (at {far_x} {pwr_y} 0) (unit 1)\n'
+                f'    (in_bom yes) (on_board yes) (dnp no)\n'
+                f'    (uuid "{uuid.uuid4()}")\n'
+                f'    (property "Reference" "{pwr_ref}" (at {far_x} {pwr_y} 0) (effects (font (size 1.27 1.27)) hide))\n'
+                f'    (property "Value" "{power_rail}" (at {far_x} {pwr_y + 2.54} 0) (effects (font (size 1.27 1.27))))\n'
+                f'    (pin "1" (uuid "{uuid.uuid4()}"))\n'
+                f'  )'
+            )
+            snippets.append(f'  (wire (pts (xy {far_x} {comp_y}) (xy {far_x} {pwr_y})) (uuid "{uuid.uuid4()}"))')
+    else:
+        # 2-pin vertical passive/diode (pins at comp_y - 3.81 and comp_y + 3.81)
+        if power_rail == "+3V3":
+            pin_to_chip_y = comp_y + 3.81
+            pin_to_pwr_y = comp_y - 3.81
+            pwr_y = _snap_grid(pin_to_pwr_y - 2.54)
+        else:
+            pin_to_chip_y = comp_y - 3.81
+            pin_to_pwr_y = comp_y + 3.81
+            pwr_y = _snap_grid(pin_to_pwr_y + 2.54)
+
+        snippets.append(
+            f'  (symbol (lib_id "{lib_prefix}:{sym_name}") (at {comp_x} {comp_y} 0) (unit 1)\n'
+            f'    (in_bom yes) (on_board yes) (dnp no)\n'
+            f'    (uuid "{u_sym}")\n'
+            f'    (property "Reference" "{new_ref}" (at {comp_x + 2.032} {comp_y - 1.27} 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
+            f'    (property "Value" "{val}" (at {comp_x + 2.032} {comp_y + 1.27} 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
+            f'    (property "Footprint" "{fp}" (at {comp_x} {comp_y} 0) (effects (font (size 1.27 1.27)) hide))\n'
+            f'    (pin "1" (uuid "{uuid.uuid4()}"))\n'
+            f'    (pin "2" (uuid "{uuid.uuid4()}"))\n'
+            f'  )'
+        )
+        if abs(py - pin_to_chip_y) > 0.01:
+            snippets.append(f'  (wire (pts (xy {px} {py}) (xy {comp_x} {py})) (uuid "{uuid.uuid4()}"))')
+            snippets.append(f'  (wire (pts (xy {comp_x} {py}) (xy {comp_x} {pin_to_chip_y})) (uuid "{uuid.uuid4()}"))')
+        else:
+            snippets.append(f'  (wire (pts (xy {px} {py}) (xy {comp_x} {pin_to_chip_y})) (uuid "{uuid.uuid4()}"))')
+
+        if power_rail:
+            pwr_ref = _next_free_ref(design_path.parent, "#PWR")
+            new_refs.append(pwr_ref)
+            snippets.append(
+                f'  (symbol (lib_id "power:{power_rail}") (at {comp_x} {pwr_y} 0) (unit 1)\n'
+                f'    (in_bom yes) (on_board yes) (dnp no)\n'
+                f'    (uuid "{uuid.uuid4()}")\n'
+                f'    (property "Reference" "{pwr_ref}" (at {comp_x} {pwr_y} 0) (effects (font (size 1.27 1.27)) hide))\n'
+                f'    (property "Value" "{power_rail}" (at {comp_x} {pwr_y - 2.54} 0) (effects (font (size 1.27 1.27))))\n'
+                f'    (pin "1" (uuid "{uuid.uuid4()}"))\n'
+                f'  )'
+            )
+            snippets.append(f'  (wire (pts (xy {comp_x} {pin_to_pwr_y}) (xy {comp_x} {pwr_y})) (uuid "{uuid.uuid4()}"))')
 
     new_text = _ensure_lib_symbols(orig_text, needed_libs)
     close_idx = new_text.rfind(")")
