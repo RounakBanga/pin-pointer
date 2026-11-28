@@ -226,6 +226,18 @@ def create_app(root_dir: Path | None = None) -> FastAPI:
             for did, info in state.designs.items()
         ]
 
+    @app.get("/active")
+    async def active_design():
+        if not state.designs:
+            raise HTTPException(status_code=404, detail="No active design loaded")
+        did, info = next(reversed(state.designs.items()))
+        return {
+            "design_id": did,
+            "file_name": info["file_name"],
+            "source_path": info.get("source_path"),
+            "version": info["version"],
+        }
+
     @app.post("/designs")
     async def upload_design(file: UploadFile = File(...)):
         raw = await file.read()

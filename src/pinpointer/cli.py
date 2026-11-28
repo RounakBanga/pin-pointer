@@ -38,14 +38,15 @@ def app(schematic: str | None, frameless: bool, always_on_top: bool, compact: bo
 @click.option("--port", default=8000, type=int, help="Port to bind.")
 @click.option("--watch/--no-watch", default=True, help="Watch schematic file for saves.")
 def serve(schematic: str | None, host: str, port: int, watch: bool):
-    """[DEPRECATED] Start the headless FastAPI server & legacy web viewer. Use `pinpointer app` instead."""
+    """Start the Pin-Pointer API server (auto-discovers active KiCad schematic if omitted)."""
+    from .kicad.discovery import discover_active_schematic
     from .service.app import create_app
 
     app = create_app()
     state = app.state.pinpointer
 
-    if schematic:
-        sch_path = Path(schematic).resolve()
+    sch_path = Path(schematic).resolve() if schematic else discover_active_schematic([Path.cwd(), Path.cwd() / "demo"])
+    if sch_path and sch_path.exists():
         content = sch_path.read_text(encoding="utf-8", errors="replace")
         did = state.register_design(content, file_name=sch_path.name, source_path=str(sch_path))
         click.echo(f"Loaded {sch_path.name} (design_id={did})")
@@ -53,8 +54,19 @@ def serve(schematic: str | None, host: str, port: int, watch: bool):
         if watch:
             _start_watcher(sch_path, app)
 
-    click.echo(f"Pin-Pointer viewer running at http://{host}:{port}")
+    click.echo(f"Pin-Pointer service running at http://{host}:{port}")
     uvicorn.run(app, host=host, port=port, log_level="info")
+
+
+@main.command("install-kicad")
+def install_kicad():
+    """Install the Pin-Pointer KiCad 10 scripting bridge into KiCad's plugin folders."""
+    from .kicad.scripting_console_plugin import install_kicad_plugin
+
+    paths = install_kicad_plugin()
+    for p in paths:
+        click.echo(f"Installed: {p}")
+    click.echo("Usage from KiCad / Python: import pinpointer_kicad; pinpointer_kicad.suggest('U1', 'EN')")
 
 
 def _start_watcher(sch_path: Path, app):
