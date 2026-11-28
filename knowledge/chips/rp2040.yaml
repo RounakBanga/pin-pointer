@@ -1,0 +1,31 @@
+# RP2040 Knowledge Base
+chip_key: RP2040
+family: RP2040
+
+constraints:
+  - pin: QSPI_SCLK
+    type: flash_reserved
+    description: "Dedicated QSPI flash clock"
+    source: "RP2040 Datasheet, Section 2.1"
+    verified: false
+  - pin: QSPI_SS
+    type: flash_reserved
+    description: "Dedicated QSPI flash chip select (BOOTSEL button)"
+    source: "RP2040 Datasheet, Section 2.1"
+    verified: false
+
+expected_attachments:
+  - pin: RUN
+    attachment: "resistor:pullup:10k"
+    description: "10kΩ pull-up on RUN (reset)"
+    prevalence_expected: 0.70
+    severity: info
+    source: "Hardware design with RP2040, Section 2.3"
+    verified: false
+  - pin: XIN
+    attachment: "crystal:clock_source"
+    description: "12 MHz crystal on XIN/XOUT"
+    prevalence_expected: 0.80
+    severity: warning
+    source: "Hardware design with RP2040, Section 2.4"
+    verified: false

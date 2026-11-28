@@ -1,0 +1,327 @@
+:root {
+  --paper: #FBF8EF;
+  --paper-bar: #F5F0E1;
+  --grid-line: rgba(180, 168, 140, 0.25);
+  --ink: #221F1B;
+  --muted: #6A6356;
+  --border: #CFC6B2;
+  --maroon: #841F27;
+  --maroon-soft: #F7E8E9;
+  --wire-green: #246A3B;
+  --green-soft: #E5F3E9;
+  --net-blue: #1D4E89;
+  --blue-soft: #E5EFFA;
+  --amber: #A65E00;
+  --amber-soft: #FEF3DC;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.mono { font-family: "IBM Plex Mono", monospace; }
+.muted-sm { font-size: 0.78rem; color: var(--muted); }
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  background: #FFFFFF;
+  border-bottom: 1px solid var(--border);
+  gap: 12px;
+  z-index: 20;
+}
+
+.toolbar-left, .toolbar-center, .toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-tag {
+  font-family: "Spectral", Georgia, serif;
+  font-weight: 700;
+  font-size: 1.15rem;
+  color: var(--maroon);
+  letter-spacing: 0.03em;
+  margin-right: 4px;
+}
+
+.select-input {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 5px 10px;
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+
+.tool-btn {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 5px 11px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.tool-btn:hover { background: var(--paper-bar); }
+
+.tool-btn.primary {
+  background: var(--maroon);
+  color: #fff;
+  border-color: var(--maroon);
+}
+
+.tool-btn.primary:hover { opacity: 0.92; }
+
+.divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  margin: 0 4px;
+}
+
+.flags-pill {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.flags-pill.hidden { display: none; }
+
+.badge {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.7rem;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+
+.badge-live {
+  background: var(--green-soft);
+  color: var(--wire-green);
+  border-color: var(--wire-green);
+}
+
+.badge-idle { color: var(--muted); }
+
+.canvas-viewport {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 20px 20px;
+  cursor: grab;
+}
+
+.canvas-viewport:active { cursor: grabbing; }
+
+.flags-drawer {
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  z-index: 30;
+  background: var(--amber-soft);
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+  padding: 10px 14px;
+  max-width: 460px;
+  font-size: 0.8rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+}
+
+.flags-drawer.hidden { display: none; }
+
+.canvas-stage {
+  position: relative;
+  transform-origin: 0 0;
+  width: 100%;
+  height: 100%;
+}
+
+.svg-layer {
+  width: 100%;
+  height: 100%;
+}
+
+.svg-layer svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Make KiCad white background transparent so our engineering grid paper shows through! */
+.svg-layer svg rect[fill="#FFFFFF"],
+.svg-layer svg rect[fill="rgb(255,255,255)"],
+.svg-layer svg rect[fill="#ffffff"] {
+  fill: transparent !important;
+}
+
+.pin-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.pin-hotspot {
+  pointer-events: all;
+  fill: rgba(132, 31, 39, 0.08);
+  stroke: rgba(132, 31, 39, 0.35);
+  stroke-width: 0.35;
+  cursor: crosshair;
+  transition: fill 0.1s, r 0.1s;
+}
+
+.pin-hotspot:hover,
+.pin-hotspot.active {
+  fill: rgba(132, 31, 39, 0.28);
+  stroke: var(--maroon);
+  stroke-width: 0.65;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Floating inline hover card (like autocomplete popup) */
+.hover-card {
+  position: absolute;
+  z-index: 40;
+  width: 340px;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(34, 31, 27, 0.18);
+  padding: 8px;
+  pointer-events: auto;
+}
+
+.hover-card.hidden { display: none; }
+
+.hc-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 4px 6px 6px;
+  border-bottom: 1px solid #ECE6D8;
+  margin-bottom: 5px;
+}
+
+.hc-title {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--maroon);
+}
+
+.hc-funcs {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.68rem;
+  color: var(--net-blue);
+}
+
+.hc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 5px;
+  transition: background 0.1s;
+}
+
+.hc-row:first-of-type {
+  background: #F2EFE6;
+}
+
+.hc-row:hover {
+  background: var(--maroon-soft);
+}
+
+.hc-icon {
+  width: 30px;
+  height: 22px;
+  flex-shrink: 0;
+  color: var(--maroon);
+}
+
+.hc-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.hc-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hc-label {
+  font-weight: 600;
+  font-size: 0.84rem;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hc-pct {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--wire-green);
+  flex-shrink: 0;
+}
+
+.hc-sub {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.hc-rule {
+  font-size: 0.7rem;
+  color: var(--wire-green);
+  margin-top: 2px;
+}
+
+.hc-abstain {
+  padding: 10px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}

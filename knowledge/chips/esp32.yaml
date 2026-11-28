@@ -1,0 +1,93 @@
+# ESP32 (WROOM-32) Knowledge Base
+# Source: ESP32 Technical Reference Manual, ESP32-WROOM-32 Datasheet
+# VERIFY status: Seed from plan Appendix A — needs primary source verification
+
+chip_key: ESP32-WROOM-32
+family: ESP32
+
+constraints:
+  - pin: GPIO34
+    type: input_only
+    description: "GPIO34 is input-only — no internal pull-up/down"
+    source: "ESP32 Technical Reference Manual, Section 4.10"
+    verified: false
+  - pin: GPIO35
+    type: input_only
+    description: "GPIO35 is input-only — no internal pull-up/down"
+    source: "ESP32 Technical Reference Manual, Section 4.10"
+    verified: false
+  - pin: GPIO36
+    type: input_only
+    description: "GPIO36 (SENSOR_VP) is input-only"
+    source: "ESP32 Technical Reference Manual, Section 4.10"
+    verified: false
+  - pin: GPIO39
+    type: input_only
+    description: "GPIO39 (SENSOR_VN) is input-only"
+    source: "ESP32 Technical Reference Manual, Section 4.10"
+    verified: false
+  - pin: GPIO6
+    type: flash_reserved
+    description: "GPIO6-11 connected to integrated SPI flash — do not use"
+    source: "ESP32-WROOM-32 Datasheet, Section 2.2"
+    verified: false
+  - pin: GPIO7
+    type: flash_reserved
+    source: "ESP32-WROOM-32 Datasheet, Section 2.2"
+    verified: false
+  - pin: GPIO8
+    type: flash_reserved
+    source: "ESP32-WROOM-32 Datasheet, Section 2.2"
+    verified: false
+  - pin: GPIO9
+    type: flash_reserved
+    source: "ESP32-WROOM-32 Datasheet, Section 2.2"
+    verified: false
+  - pin: GPIO10
+    type: flash_reserved
+    source: "ESP32-WROOM-32 Datasheet, Section 2.2"
+    verified: false
+  - pin: GPIO11
+    type: flash_reserved
+    source: "ESP32-WROOM-32 Datasheet, Section 2.2"
+    verified: false
+  - pin: GPIO12
+    type: strapping
+    description: "GPIO12 selects flash voltage at boot (must be low for 3.3V flash)"
+    source: "ESP32 Hardware Design Guidelines, Section 2.4"
+    verified: false
+
+expected_attachments:
+  - pin: EN
+    attachment: "resistor:pullup:10k"
+    description: "10kΩ pull-up to 3V3 on EN pin for stable enable"
+    prevalence_expected: 0.85
+    severity: warning
+    source: "ESP32 Hardware Design Guidelines, Section 2.3"
+    verified: false
+  - pin: EN
+    attachment: "capacitor:bypass_to_gnd:100nF"
+    description: "100nF (or 1µF) capacitor on EN to GND for noise filtering"
+    prevalence_expected: 0.60
+    severity: info
+    source: "ESP32 Hardware Design Guidelines, Section 2.3"
+    verified: false
+  - pin: "3V3"
+    attachment: "capacitor:bypass_to_gnd:100nF"
+    description: "100nF decoupling capacitor near 3V3 pin"
+    prevalence_expected: 0.80
+    severity: warning
+    source: "ESP32-WROOM-32 Datasheet, Section 4"
+    verified: false
+  - pin: GPIO0
+    attachment: "switch:boot_select"
+    description: "Boot button (pull low for download mode)"
+    prevalence_expected: 0.50
+    severity: info
+    source: "ESP32 Hardware Design Guidelines, Section 2.4"
+    verified: false
+
+notes:
+  - "ADC2 channels unusable while Wi-Fi is active"
+  - "DAC available only on GPIO25 and GPIO26"
+  - "I2S/SPI/UART/I2C routable via GPIO matrix (but not to input-only pins)"

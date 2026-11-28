@@ -1,0 +1,38 @@
+# STM32F103 Knowledge Base
+chip_key: STM32F103
+family: STM32F1
+
+constraints:
+  - pin: PA13
+    type: swd_reserved
+    description: "PA13 is SWDIO — avoid reassigning"
+    source: "STM32F103 Datasheet"
+    verified: false
+  - pin: PA14
+    type: swd_reserved
+    description: "PA14 is SWCLK — avoid reassigning"
+    source: "STM32F103 Datasheet"
+    verified: false
+
+expected_attachments:
+  - pin: NRST
+    attachment: "capacitor:bypass_to_gnd:100nF"
+    description: "100nF on NRST to GND"
+    prevalence_expected: 0.75
+    severity: warning
+    source: "STM32F1 Hardware Design Application Note AN4488"
+    verified: false
+  - pin: BOOT0
+    attachment: "resistor:pulldown:10k"
+    description: "10kΩ pull-down on BOOT0 for normal boot"
+    prevalence_expected: 0.70
+    severity: warning
+    source: "STM32F1 Reference Manual"
+    verified: false
+  - pin: VDD
+    attachment: "capacitor:bypass_to_gnd:100nF"
+    description: "100nF per VDD/VSS pair"
+    prevalence_expected: 0.80
+    severity: warning
+    source: "STM32F1 Hardware Design Application Note"
+    verified: false

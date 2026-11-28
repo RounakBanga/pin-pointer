@@ -1,0 +1,11 @@
+# Stage 1 configuration
+shortlist_size: 20  # K candidates to pass to Stage 2
+n_min: 20  # minimum support for most-specific backoff level
+n_abstain: 30  # below this at all levels → abstain
+
+# Backoff chain (most specific → least)
+backoff_levels:
+  - "chip_key+pin_key"
+  - "chip_key+pin_function"
+  - "chip_family+pin_function"
+  - "pin_function"

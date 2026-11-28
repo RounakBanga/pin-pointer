@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pinpointer"
+version = "0.1.0"
+description = "Pin-level component autocomplete for KiCad — autocomplete for circuits"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=2.0",
+    "pyarrow>=14.0",
+    "polars>=0.20",
+    "datasets>=2.0",
+    "huggingface-hub>=0.20",
+    "lightgbm>=4.0",
+    "scikit-learn>=1.3",
+    "sentence-transformers>=2.2",
+    "fastapi>=0.100",
+    "python-multipart>=0.0.6",
+    "uvicorn[standard]>=0.20",
+    "pydantic>=2.0",
+    "watchdog>=3.0",
+    "datasketch>=1.6",
+    "numpy>=1.24",
+    "pyyaml>=6.0",
+    "jinja2>=3.1",
+    "sse-starlette>=1.6",
+    "aiofiles>=23.0",
+    "click>=8.1",
+    "tqdm>=4.65",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+    "pytest-asyncio>=0.21",
+    "httpx>=0.24",
+    "ruff>=0.1",
+]
+
+[project.scripts]
+pinpointer = "pinpointer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

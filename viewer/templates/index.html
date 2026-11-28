@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pin-Pointer — Autocomplete for Circuits</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&family=Spectral:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="toolbar">
+      <div class="toolbar-left">
+        <span class="brand-tag">PIN-POINTER</span>
+        <select id="designSelect" class="select-input">
+          <option value="">Select schematic…</option>
+        </select>
+        <label class="tool-btn primary">
+          + Open .kicad_sch
+          <input type="file" id="fileInput" accept=".kicad_sch" hidden />
+        </label>
+      </div>
+
+      <div class="toolbar-center">
+        <button id="zoomIn" class="tool-btn" title="Zoom in">Zoom In</button>
+        <button id="zoomOut" class="tool-btn" title="Zoom out">Zoom Out</button>
+        <button id="zoomReset" class="tool-btn" title="Fit">Fit</button>
+        <span class="divider"></span>
+        <span id="flagsPill" class="flags-pill hidden">0 Omissions</span>
+      </div>
+
+      <div class="toolbar-right">
+        <span id="latencyBadge" class="mono muted-sm">hover any chip pin</span>
+        <span id="liveBadge" class="badge badge-idle">IDLE</span>
+      </div>
+    </header>
+
+    <main id="canvasViewport" class="canvas-viewport">
+      <div id="flagsDrawer" class="flags-drawer hidden"></div>
+
+      <div id="canvasStage" class="canvas-stage">
+        <div id="svgLayer" class="svg-layer">
+          <div class="empty-state">
+            <h2>Open or drop a <code>.kicad_sch</code> file</h2>
+            <p>Hover any pin on an ESP32, ATmega328P, STM32F103, RP2040, or AMS1117 to see live component suggestions.</p>
+          </div>
+        </div>
+        <svg id="pinOverlay" class="pin-overlay"></svg>
+      </div>
+
+      <!-- Floating inline hover card -->
+      <div id="hoverCard" class="hover-card hidden">
+        <div id="hoverCardContent"></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

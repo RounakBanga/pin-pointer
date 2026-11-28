@@ -1,0 +1,16 @@
+# Data split configuration
+seed: 42
+ratios:
+  train: 0.70
+  val: 0.15
+  test: 0.15
+
+# Near-duplicate threshold (Jaccard similarity)
+near_dup_threshold: 0.90
+
+# Minimum designs per anchor chip in test set
+min_test_per_anchor: 30
+
+# MinHash parameters
+minhash_num_perm: 128
+minhash_bands: 32  # LSH bands for approximate near-dup search

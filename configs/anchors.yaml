@@ -1,0 +1,367 @@
+# Anchor chip definitions — maps symbol names to canonical chip_key and pin canonicalisation
+# Verified against datasheets at Gate G0
+
+chips:
+  ESP32-WROOM-32:
+    aliases:
+      - "ESP32-WROOM-32"
+      - "ESP32-WROOM-32E"
+      - "ESP32-WROOM-32D"
+      - "ESP32-WROOM-32U"
+      - "ESP32-WROOM-32UE"
+      - "PCM_Espressif:ESP32-WROOM-32"
+      - "RF_Module:ESP32-WROOM-32"
+      - "RF_Module:ESP32-WROOM-32D"
+      - "RF_Module:ESP32-WROOM-32E"
+      - "RF_Module:ESP32-WROOM-32U"
+      - "RF_Module:ESP32-WROOM-32UE"
+    family: "ESP32"
+    pin_map:
+      # Map pin names/numbers to canonical pin_key
+      IO0: GPIO0
+      IO2: GPIO2
+      IO4: GPIO4
+      IO5: GPIO5
+      IO12: GPIO12
+      IO13: GPIO13
+      IO14: GPIO14
+      IO15: GPIO15
+      IO16: GPIO16
+      IO17: GPIO17
+      IO18: GPIO18
+      IO19: GPIO19
+      IO21: GPIO21
+      IO22: GPIO22
+      IO23: GPIO23
+      IO25: GPIO25
+      IO26: GPIO26
+      IO27: GPIO27
+      IO32: GPIO32
+      IO33: GPIO33
+      IO34: GPIO34
+      IO35: GPIO35
+      IO36: GPIO36
+      IO39: GPIO39
+      SENSOR_VP: GPIO36
+      SENSOR_VN: GPIO39
+      TXD0: GPIO1
+      RXD0: GPIO3
+      TXD: GPIO1
+      RXD: GPIO3
+    pin_functions:
+      GPIO0: [gpio, strapping, adc, touch, boot_select]
+      GPIO1: [gpio, uart_tx]
+      GPIO2: [gpio, strapping, adc, touch]
+      GPIO3: [gpio, uart_rx]
+      GPIO4: [gpio, adc, touch]
+      GPIO5: [gpio, strapping, spi_routable]
+      GPIO12: [gpio, strapping, adc, touch]
+      GPIO13: [gpio, adc, touch]
+      GPIO14: [gpio, adc, touch]
+      GPIO15: [gpio, strapping, adc, touch]
+      GPIO16: [gpio, uart_routable]
+      GPIO17: [gpio, uart_routable]
+      GPIO18: [gpio, spi_routable]
+      GPIO19: [gpio, spi_routable]
+      GPIO21: [gpio, i2c_routable]
+      GPIO22: [gpio, i2c_routable]
+      GPIO23: [gpio, spi_routable]
+      GPIO25: [gpio, dac, adc, i2s_routable]
+      GPIO26: [gpio, dac, adc, i2s_routable]
+      GPIO27: [gpio, adc, touch]
+      GPIO32: [gpio, adc, touch]
+      GPIO33: [gpio, adc, touch]
+      GPIO34: [gpio, adc, input_only]
+      GPIO35: [gpio, adc, input_only]
+      GPIO36: [gpio, adc, input_only]
+      GPIO39: [gpio, adc, input_only]
+      EN: [reset_enable]
+      "3V3": [power_out]
+      GND: [ground]
+    input_only_pins: [GPIO34, GPIO35, GPIO36, GPIO39]
+    flash_reserved_pins: [GPIO6, GPIO7, GPIO8, GPIO9, GPIO10, GPIO11]
+    strapping_pins: [GPIO0, GPIO2, GPIO5, GPIO12, GPIO15]
+
+  ATmega328P:
+    aliases:
+      - "ATmega328P"
+      - "ATmega328P-AU"
+      - "ATmega328P-PU"
+      - "ATmega328P-MU"
+      - "MCU_Microchip_ATmega:ATmega328P-AU"
+      - "MCU_Microchip_ATmega:ATmega328P-PU"
+    family: "ATmega328P"
+    pin_map:
+      PB0: PB0
+      PB1: PB1
+      PB2: PB2
+      PB3: PB3
+      PB4: PB4
+      PB5: PB5
+      PB6: PB6
+      PB7: PB7
+      PC0: PC0
+      PC1: PC1
+      PC2: PC2
+      PC3: PC3
+      PC4: PC4
+      PC5: PC5
+      PC6: PC6
+      PD0: PD0
+      PD1: PD1
+      PD2: PD2
+      PD3: PD3
+      PD4: PD4
+      PD5: PD5
+      PD6: PD6
+      PD7: PD7
+      XTAL1: XTAL1
+      XTAL2: XTAL2
+      "~{RESET}": RESET
+      RESET: RESET
+      AREF: AREF
+      AVCC: AVCC
+      VCC: VCC
+      GND: GND
+    pin_functions:
+      PB0: [gpio, icp1]
+      PB1: [gpio, pwm]
+      PB2: [gpio, spi_ss]
+      PB3: [gpio, spi_mosi, pwm]
+      PB4: [gpio, spi_miso]
+      PB5: [gpio, spi_sck]
+      PB6: [gpio, clock_in]
+      PB7: [gpio, clock_out]
+      PC0: [gpio, adc]
+      PC1: [gpio, adc]
+      PC2: [gpio, adc]
+      PC3: [gpio, adc]
+      PC4: [gpio, adc, i2c_sda]
+      PC5: [gpio, adc, i2c_scl]
+      PC6: [reset_enable]
+      PD0: [gpio, uart_rx]
+      PD1: [gpio, uart_tx]
+      PD2: [gpio]
+      PD3: [gpio, pwm]
+      PD4: [gpio]
+      PD5: [gpio, pwm]
+      PD6: [gpio, pwm]
+      PD7: [gpio]
+      XTAL1: [clock_in]
+      XTAL2: [clock_out]
+      RESET: [reset_enable]
+      AREF: [power_in]
+      AVCC: [power_in]
+      VCC: [power_in]
+      GND: [ground]
+    input_only_pins: []
+    flash_reserved_pins: []
+    strapping_pins: []
+
+  STM32F103:
+    aliases:
+      - "STM32F103C8"
+      - "STM32F103C8T6"
+      - "STM32F103C8Tx"
+      - "STM32F103CBT6"
+      - "STM32F103RBT6"
+      - "STM32F103RCT6"
+      - "MCU_ST_STM32F1:STM32F103C8Tx"
+      - "MCU_ST_STM32F1:STM32F103CBTx"
+    family: "STM32F1"
+    pin_map:
+      PA0: PA0
+      PA1: PA1
+      PA2: PA2
+      PA3: PA3
+      PA4: PA4
+      PA5: PA5
+      PA6: PA6
+      PA7: PA7
+      PA8: PA8
+      PA9: PA9
+      PA10: PA10
+      PA11: PA11
+      PA12: PA12
+      PA13: PA13
+      PA14: PA14
+      PA15: PA15
+      PB0: PB0
+      PB1: PB1
+      PB2: PB2
+      PB3: PB3
+      PB4: PB4
+      PB5: PB5
+      PB6: PB6
+      PB7: PB7
+      PB8: PB8
+      PB9: PB9
+      PB10: PB10
+      PB11: PB11
+      PB12: PB12
+      PB13: PB13
+      PB14: PB14
+      PB15: PB15
+      NRST: NRST
+      BOOT0: BOOT0
+    pin_functions:
+      PA0: [gpio, adc, uart_routable, pwm]
+      PA1: [gpio, adc, pwm]
+      PA2: [gpio, adc, uart_tx]
+      PA3: [gpio, adc, uart_rx]
+      PA4: [gpio, adc, spi_ss, dac]
+      PA5: [gpio, adc, spi_sck, dac]
+      PA6: [gpio, adc, spi_miso, pwm]
+      PA7: [gpio, adc, spi_mosi, pwm]
+      PA8: [gpio, pwm]
+      PA9: [gpio, uart_tx, pwm]
+      PA10: [gpio, uart_rx, pwm]
+      PA11: [gpio, usb_dm]
+      PA12: [gpio, usb_dp]
+      PA13: [gpio, swd_io]
+      PA14: [gpio, swd_clk]
+      PA15: [gpio, spi_ss]
+      PB0: [gpio, adc, pwm]
+      PB1: [gpio, adc, pwm]
+      PB2: [gpio, boot_select]
+      PB3: [gpio, spi_sck]
+      PB4: [gpio, spi_miso]
+      PB5: [gpio, spi_mosi, i2c_routable]
+      PB6: [gpio, i2c_scl, uart_tx, pwm]
+      PB7: [gpio, i2c_sda, uart_rx, pwm]
+      PB8: [gpio, i2c_scl, pwm]
+      PB9: [gpio, i2c_sda, pwm]
+      PB10: [gpio, i2c_scl, uart_tx]
+      PB11: [gpio, i2c_sda, uart_rx]
+      PB12: [gpio, spi_ss]
+      PB13: [gpio, spi_sck]
+      PB14: [gpio, spi_miso]
+      PB15: [gpio, spi_mosi]
+      NRST: [reset_enable]
+      BOOT0: [boot_select]
+    input_only_pins: []
+    flash_reserved_pins: []
+    strapping_pins: [BOOT0]
+
+  RP2040:
+    aliases:
+      - "RP2040"
+      - "MCU_RaspberryPi:RP2040"
+      - "Raspberry_Pi_RP2040"
+    family: "RP2040"
+    pin_map:
+      GP0: GPIO0
+      GP1: GPIO1
+      GP2: GPIO2
+      GP3: GPIO3
+      GP4: GPIO4
+      GP5: GPIO5
+      GP6: GPIO6
+      GP7: GPIO7
+      GP8: GPIO8
+      GP9: GPIO9
+      GP10: GPIO10
+      GP11: GPIO11
+      GP12: GPIO12
+      GP13: GPIO13
+      GP14: GPIO14
+      GP15: GPIO15
+      GP16: GPIO16
+      GP17: GPIO17
+      GP18: GPIO18
+      GP19: GPIO19
+      GP20: GPIO20
+      GP21: GPIO21
+      GP22: GPIO22
+      GP23: GPIO23
+      GP24: GPIO24
+      GP25: GPIO25
+      GP26: GPIO26
+      GP27: GPIO27
+      GP28: GPIO28
+      GP29: GPIO29
+      GPIO0: GPIO0
+      GPIO1: GPIO1
+      GPIO2: GPIO2
+      GPIO3: GPIO3
+      GPIO4: GPIO4
+      GPIO5: GPIO5
+      GPIO6: GPIO6
+      GPIO7: GPIO7
+      GPIO8: GPIO8
+      GPIO9: GPIO9
+      GPIO10: GPIO10
+      GPIO11: GPIO11
+      GPIO12: GPIO12
+      GPIO13: GPIO13
+      GPIO14: GPIO14
+      GPIO15: GPIO15
+      GPIO16: GPIO16
+      GPIO17: GPIO17
+      GPIO18: GPIO18
+      GPIO19: GPIO19
+      GPIO20: GPIO20
+      GPIO21: GPIO21
+      GPIO22: GPIO22
+      GPIO23: GPIO23
+      GPIO24: GPIO24
+      GPIO25: GPIO25
+      GPIO26: GPIO26
+      GPIO27: GPIO27
+      GPIO28: GPIO28
+      GPIO29: GPIO29
+      QSPI_SCLK: QSPI_SCLK
+      QSPI_SS: QSPI_SS
+      QSPI_SD0: QSPI_SD0
+      QSPI_SD1: QSPI_SD1
+      QSPI_SD2: QSPI_SD2
+      QSPI_SD3: QSPI_SD3
+      RUN: RUN
+      XIN: XIN
+      XOUT: XOUT
+    pin_functions:
+      GPIO0: [gpio, uart_tx, i2c_sda, spi_routable, pwm]
+      GPIO1: [gpio, uart_rx, i2c_scl, spi_routable, pwm]
+      GPIO2: [gpio, uart_tx, i2c_sda, spi_routable, pwm]
+      GPIO3: [gpio, uart_rx, i2c_scl, spi_routable, pwm]
+      GPIO4: [gpio, uart_tx, i2c_sda, spi_routable, pwm]
+      GPIO5: [gpio, uart_rx, i2c_scl, spi_routable, pwm]
+      GPIO26: [gpio, adc, spi_routable, pwm]
+      GPIO27: [gpio, adc, spi_routable, pwm]
+      GPIO28: [gpio, adc, spi_routable, pwm]
+      GPIO29: [gpio, adc]
+      RUN: [reset_enable]
+      XIN: [clock_in]
+      XOUT: [clock_out]
+    input_only_pins: []
+    flash_reserved_pins: [QSPI_SCLK, QSPI_SS, QSPI_SD0, QSPI_SD1, QSPI_SD2, QSPI_SD3]
+    strapping_pins: []
+
+  AMS1117:
+    aliases:
+      - "AMS1117-3.3"
+      - "AMS1117-3V3"
+      - "AMS1117-5.0"
+      - "AMS1117-1.8"
+      - "AMS1117-2.5"
+      - "AMS1117-1.2"
+      - "AMS1117-ADJ"
+      - "Regulator_Linear:AMS1117-3.3"
+      - "Regulator_Linear:AMS1117"
+    family: "AMS1117"
+    pin_map:
+      GND: GND
+      "GND/Tab": GND
+      IN: VIN
+      VI: VIN
+      VO: VOUT
+      OUT: VOUT
+      ADJ: ADJ
+    pin_functions:
+      VIN: [power_in]
+      VOUT: [power_out]
+      GND: [ground]
+      ADJ: [power_in]
+    input_only_pins: []
+    flash_reserved_pins: []
+    strapping_pins: []

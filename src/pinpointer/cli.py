@@ -1,0 +1,126 @@
+"""
+Pin-Pointer CLI — serve, watch, and suggest commands.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+
+import click
+import uvicorn
+
+
+@click.group()
+def main():
+    """Pin-Pointer: Pin-level component autocomplete for KiCad."""
+    pass
+
+
+@main.command()
+@click.argument("schematic", type=click.Path(exists=True), required=False)
+@click.option("--host", default="127.0.0.1", help="Host to bind.")
+@click.option("--port", default=8000, type=int, help="Port to bind.")
+@click.option("--watch/--no-watch", default=True, help="Watch schematic file for saves.")
+def serve(schematic: str | None, host: str, port: int, watch: bool):
+    """Start the Pin-Pointer web viewer & API server."""
+    from .service.app import create_app
+
+    app = create_app()
+    state = app.state.pinpointer
+
+    if schematic:
+        sch_path = Path(schematic).resolve()
+        content = sch_path.read_text(encoding="utf-8", errors="replace")
+        did = state.register_design(content, file_name=sch_path.name, source_path=str(sch_path))
+        click.echo(f"Loaded {sch_path.name} (design_id={did})")
+
+        if watch:
+            _start_watcher(sch_path, app)
+
+    click.echo(f"Pin-Pointer viewer running at http://{host}:{port}")
+    uvicorn.run(app, host=host, port=port, log_level="info")
+
+
+def _start_watcher(sch_path: Path, app):
+    """Watch a schematic file for changes and broadcast SSE updates."""
+    import asyncio
+    from watchdog.events import FileSystemEventHandler
+    from watchdog.observers import Observer
+
+    state = app.state.pinpointer
+
+    class _Handler(FileSystemEventHandler):
+        def __init__(self):
+            self._last_mtime = 0.0
+
+        def on_modified(self, event):
+            if Path(event.src_path).resolve() != sch_path:
+                return
+            now = time.time()
+            if now - self._last_mtime < 0.5:
+                return
+            self._last_mtime = now
+            try:
+                content = sch_path.read_text(encoding="utf-8", errors="replace")
+                did = state.register_design(content, file_name=sch_path.name, source_path=str(sch_path))
+                for q in list(state.event_queues):
+                    q.put_nowait({"event": "design_updated", "data": json.dumps({"design_id": did, "file_name": sch_path.name})})
+                click.echo(f"[watch] Reloaded {sch_path.name}")
+            except Exception as e:
+                click.echo(f"[watch] Error reloading: {e}", err=True)
+
+    observer = Observer()
+    observer.schedule(_Handler(), str(sch_path.parent), recursive=False)
+    observer.daemon = True
+    observer.start()
+
+
+@main.command()
+@click.argument("schematic", type=click.Path(exists=True))
+@click.option("--ref", required=True, help="Chip reference designator, e.g. U1.")
+@click.option("--pin", required=True, help="Pin name or number, e.g. GPIO25.")
+@click.option("--json-out", is_flag=True, help="Output raw JSON.")
+def suggest(schematic: str, ref: str, pin: str, json_out: bool):
+    """Get top-3 component suggestions for a chip pin in a schematic."""
+    from fastapi.testclient import TestClient
+    from .service.app import create_app
+
+    app = create_app()
+    client = TestClient(app)
+    sch_path = Path(schematic).resolve()
+    res = client.post("/designs/load-path", json={"path": str(sch_path)})
+    res.raise_for_status()
+    did = res.json()["design_id"]
+
+    s_res = client.post("/suggest", json={"design_id": did, "chip_ref": ref, "pin": pin})
+    s_res.raise_for_status()
+    data = s_res.json()
+
+    if json_out:
+        click.echo(json.dumps(data, indent=2))
+        return
+
+    tgt = data["target"]
+    click.echo(f"\n{data['design']['file']} · {tgt['chip_ref']} ({tgt['chip_key']}) · {tgt['pin']} {tgt['functions']}")
+    click.echo("-" * 60)
+    if data["abstain"]:
+        click.echo(f"Abstain: {data['reason']}")
+    else:
+        for item in data["top3"]:
+            lbl = item["label"]["raw"]
+            seen = item["seen_in"]
+            pct = round(seen["fraction"] * 100)
+            click.echo(f"  #{item['rank']}  {lbl}  —  seen in {pct}% (n={seen['n']}/{seen['denominator']}, {seen['backoff_level']})")
+            for r in item["reasons"]:
+                click.echo(f"       [{r['type']}] {r['text']}")
+    if data["flags"]:
+        click.echo("\nOmission Flags:")
+        for fl in data["flags"]:
+            click.echo(f"  ! [{fl['severity']}] {fl['pin']}: {fl['description']}")
+    click.echo(f"\n({data['meta']['latency_ms']} ms)")
+
+
+if __name__ == "__main__":
+    main()

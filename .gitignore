@@ -1,0 +1,40 @@
+# Data (tracked via manifests)
+data/raw/
+data/interim/
+data/processed/
+data/external/
+
+# Models
+models/*.pkl
+models/*.joblib
+models/*.bin
+models/*.txt
+
+# Runs
+runs/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Environment
+.venv/
+venv/
+.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# KiCad exports (regenerated)
+viewer/static/exports/

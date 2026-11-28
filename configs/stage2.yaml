@@ -1,0 +1,27 @@
+# Stage 2 LightGBM configuration
+model:
+  objective: "lambdarank"
+  metric: "ndcg"
+  eval_at: [3, 5]
+  n_estimators: 300
+  max_depth: 6
+  learning_rate: 0.05
+  num_leaves: 31
+  min_child_samples: 20
+  subsample: 0.8
+  colsample_bytree: 0.8
+  reg_alpha: 0.1
+  reg_lambda: 1.0
+  seed: 42
+  verbose: -1
+
+early_stopping_rounds: 50
+
+# Feature groups (for ablations)
+feature_groups:
+  target_pin: true
+  stage1_stats: true
+  local_context: true
+  global_context: true
+  name_hints: true
+  constraints: true

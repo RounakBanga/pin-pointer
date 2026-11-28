@@ -1,0 +1,21 @@
+# AMS1117 Knowledge Base
+chip_key: AMS1117
+family: AMS1117
+
+constraints: []
+
+expected_attachments:
+  - pin: VIN
+    attachment: "capacitor:bypass_to_gnd:10µF-100µF"
+    description: "Input decoupling capacitor on VIN"
+    prevalence_expected: 0.80
+    severity: warning
+    source: "AMS1117 Datasheet"
+    verified: false
+  - pin: VOUT
+    attachment: "capacitor:bypass_to_gnd:10µF-100µF"
+    description: "Output stability capacitor (>= 22 uF recommended)"
+    prevalence_expected: 0.85
+    severity: warning
+    source: "AMS1117 Datasheet"
+    verified: false

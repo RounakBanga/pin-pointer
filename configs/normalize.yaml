@@ -1,0 +1,139 @@
+# Normalisation rules for component values, packages, and part families
+
+value_normalisation:
+  # Capacitor values
+  capacitor_aliases:
+    "100n": "100 nF"
+    "0.1u": "100 nF"
+    "0.1uF": "100 nF"
+    "0.1µF": "100 nF"
+    "100nF": "100 nF"
+    "100n": "100 nF"
+    "10u": "10 µF"
+    "10uF": "10 µF"
+    "1u": "1 µF"
+    "1uF": "1 µF"
+    "22p": "22 pF"
+    "22pF": "22 pF"
+  
+  # Resistor multiplier patterns
+  resistor_patterns:
+    # 4k7 -> 4.7k, 4R7 -> 4.7, R47 -> 0.47
+    infix_notation: true
+    # K=1e3, M=1e6, R=1
+    multipliers:
+      R: 1
+      K: 1000
+      k: 1000
+      M: 1000000
+  
+  # Unicode normalisation
+  unicode_map:
+    "µ": "u"
+    "μ": "u"  # Greek mu
+    "Ω": "ohm"
+    "Ω": "ohm"
+
+package_normalisation:
+  aliases:
+    "C_0603": "0603"
+    "C0603": "0603"
+    "R_0603": "0603"
+    "R0603": "0603"
+    "C_0402": "0402"
+    "C_0805": "0805"
+    "R_0402": "0402"
+    "R_0805": "0805"
+    "SOT-23": "SOT-23"
+    "SOT23": "SOT-23"
+    "TQFP-32": "TQFP-32"
+    "QFN-48": "QFN-48"
+
+part_families:
+  by_ref_prefix:
+    R: resistor
+    C: capacitor
+    L: inductor
+    FB: ferrite
+    D: diode
+    LED: led
+    Q: transistor
+    U: ic
+    J: connector
+    P: connector
+    SW: switch
+    BT: battery
+    Y: crystal
+    F: fuse
+    FL: filter
+    TP: test_point
+    MH: mounting_hole
+    FID: fiducial
+    H: mounting_hole
+
+  by_lib_prefix:
+    "Device:R": resistor
+    "Device:C": capacitor
+    "Device:L": inductor
+    "Device:D": diode
+    "Device:LED": led
+    "Device:Q": transistor
+    "Device:Crystal": crystal
+    "Connector:": connector
+    "Switch:": switch
+    "Regulator_Linear:": ic
+    "MCU_": ic
+    "RF_Module:": ic
+    "Sensor_": ic
+
+  by_keywords:
+    - pattern: "resistor|res"
+      family: resistor
+    - pattern: "capacitor|cap"
+      family: capacitor
+    - pattern: "inductor|coil"
+      family: inductor
+    - pattern: "ferrite|bead"
+      family: ferrite
+    - pattern: "diode"
+      family: diode
+    - pattern: "led|LED"
+      family: led
+    - pattern: "tvs|esd|zener"
+      family: tvs_esd
+    - pattern: "transistor|mosfet|bjt"
+      family: transistor
+    - pattern: "crystal|oscillator|xtal"
+      family: crystal
+    - pattern: "switch|button"
+      family: switch
+    - pattern: "connector|header|socket"
+      family: connector
+    - pattern: "sensor"
+      family: sensor
+    - pattern: "module"
+      family: module
+
+stoplist:
+  # Never suggestable components
+  families: [test_point, mounting_hole, fiducial]
+  ref_prefixes: [TP, MH, FID, H]
+  keywords: ["net-tie", "logo", "graphic", "power_flag", "PWR_FLAG"]
+
+value_buckets:
+  resistor:
+    - {min: 0, max: 100, label: "<100"}
+    - {min: 100, max: 1000, label: "100-1k"}
+    - {min: 1000, max: 5000, label: "1k-4.7k"}
+    - {min: 5000, max: 15000, label: "4.7k-10k"}
+    - {min: 15000, max: 100000, label: "10k-100k"}
+    - {min: 100000, max: 1000000, label: "100k-1M"}
+    - {min: 1000000, max: null, label: ">1M"}
+  capacitor:
+    - {min: 0, max: 100e-12, label: "<100pF"}
+    - {min: 100e-12, max: 1e-9, label: "100pF-1nF"}
+    - {min: 1e-9, max: 100e-9, label: "1nF-100nF"}
+    - {min: 100e-9, max: 1e-6, label: "100nF-1µF"}
+    - {min: 1e-6, max: 10e-6, label: "1µF-10µF"}
+    - {min: 10e-6, max: 100e-6, label: "10µF-100µF"}
+    - {min: 100e-6, max: null, label: ">100µF"}

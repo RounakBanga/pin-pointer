@@ -1,0 +1,56 @@
+# ATmega328P Knowledge Base
+chip_key: ATmega328P
+family: ATmega328P
+
+constraints: []
+
+expected_attachments:
+  - pin: RESET
+    attachment: "resistor:pullup:10k"
+    description: "10kΩ pull-up to VCC on RESET"
+    prevalence_expected: 0.80
+    severity: warning
+    source: "ATmega328P Datasheet, Section 10.3"
+    verified: false
+  - pin: XTAL1
+    attachment: "crystal:clock_source"
+    description: "16 MHz crystal between XTAL1 and XTAL2"
+    prevalence_expected: 0.70
+    severity: info
+    source: "ATmega328P Datasheet, Section 9.1"
+    verified: false
+  - pin: XTAL1
+    attachment: "capacitor:crystal_load:22pF"
+    description: "22pF load capacitor on XTAL1"
+    prevalence_expected: 0.65
+    severity: info
+    source: "ATmega328P Datasheet, Section 9.1"
+    verified: false
+  - pin: XTAL2
+    attachment: "capacitor:crystal_load:22pF"
+    description: "22pF load capacitor on XTAL2"
+    prevalence_expected: 0.65
+    severity: info
+    source: "ATmega328P Datasheet, Section 9.1"
+    verified: false
+  - pin: VCC
+    attachment: "capacitor:bypass_to_gnd:100nF"
+    description: "100nF decoupling on VCC"
+    prevalence_expected: 0.75
+    severity: warning
+    source: "ATmega328P Datasheet, Section 11"
+    verified: false
+  - pin: AVCC
+    attachment: "capacitor:bypass_to_gnd:100nF"
+    description: "100nF decoupling on AVCC"
+    prevalence_expected: 0.70
+    severity: warning
+    source: "ATmega328P Datasheet, Section 11"
+    verified: false
+  - pin: AREF
+    attachment: "capacitor:bypass_to_gnd:100nF"
+    description: "100nF on AREF to GND"
+    prevalence_expected: 0.50
+    severity: info
+    source: "ATmega328P Datasheet, Section 24.5.2"
+    verified: false
