@@ -38,3 +38,4 @@ Thumbs.db
 
 # KiCad exports (regenerated)
 viewer/static/exports/
+*.pinpointer.bak.*
