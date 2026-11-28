@@ -12,8 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QFileSystemWatcher, QPoint, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QFontDatabase, QKeySequence, QShortcut
+from PySide6.QtCore import QFileSystemWatcher, QPoint, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QFontDatabase, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -129,10 +129,10 @@ class PinPointerWindow(QMainWindow):
     def _build_ui(self) -> None:
         self.setWindowTitle("Schematic Editor — Pin-Pointer")
         self.setStyleSheet(
-            "QMainWindow { background: #2B2B2B; color: #E6E6E6; }"
-            "QMenuBar { background: #2B2B2B; color: #E6E6E6; border-bottom: 1px solid #1E1E1E; font-size: 12px; }"
-            "QMenuBar::item:selected { background: #3E3E3E; }"
-            "QMenu { background: #2D2D2D; color: #E6E6E6; border: 1px solid #444; }"
+            "QMainWindow { background: #EFEFEF; color: #1E1E1E; }"
+            "QMenuBar { background: #EFEFEF; color: #1E1E1E; border-bottom: 1px solid #C8C8C8; font-size: 12px; }"
+            "QMenuBar::item:selected { background: #DADADA; }"
+            "QMenu { background: #FFFFFF; color: #1E1E1E; border: 1px solid #C0C0C0; }"
             "QMenu::item:selected { background: #E06C1F; color: #FFFFFF; }"
         )
 
@@ -159,26 +159,63 @@ class PinPointerWindow(QMainWindow):
         menubar.addMenu("&Preferences")
         menubar.addMenu("&Help")
 
-        # KiCad 10 Dark Top Toolbar
+        # KiCad 10 Dark Top Toolbar using literal KiCad SVG icons
+        icons_dir = Path(__file__).parent / "assets" / "kicad_icons"
+        eeschema_png = Path("/usr/share/icons/hicolor/48x48/apps/eeschema.png")
+        if eeschema_png.exists():
+            self.setWindowIcon(QIcon(str(eeschema_png)))
+
+        def _kicon(name: str) -> QIcon:
+            p = icons_dir / f"{name}.svg"
+            return QIcon(str(p)) if p.exists() else QIcon()
+
         tb = QToolBar("Main Toolbar", self)
         tb.setMovable(False)
+        tb.setIconSize(QSize(20, 20))
         tb.setStyleSheet(
-            "QToolBar { background: #303030; border-bottom: 1px solid #1E1E1E; spacing: 3px; padding: 3px 6px; }"
-            "QToolButton { background: transparent; color: #E6E6E6; border: 1px solid transparent; border-radius: 3px; padding: 4px 7px; font-size: 11px; }"
-            "QToolButton:hover { background: #424242; border-color: #555555; }"
+            "QToolBar { background: #EFEFEF; border-bottom: 1px solid #C8C8C8; spacing: 2px; padding: 3px 6px; }"
+            "QToolButton { background: transparent; color: #1E1E1E; border: 1px solid transparent; border-radius: 3px; padding: 3px; }"
+            "QToolButton:hover { background: #DEDEDE; border-color: #BDBDBD; }"
+            "QToolButton:checked { background: #FDE8D7; border-color: #E06C1F; }"
         )
         self.addToolBar(Qt.TopToolBarArea, tb)
-        for txt, cb in [
-            ("📂 Open", self._open_file_dialog),
-            ("↺ Revert", lambda: self.current_path and self.load_file(self.current_path)),
-            ("↶ Undo", self._undo_last),
-            ("🔍+ Zoom In", lambda: self.canvas.scale(1.2, 1.2)),
-            ("🔍− Zoom Out", lambda: self.canvas.scale(1 / 1.2, 1 / 1.2)),
-            ("⛶ Fit", lambda: self.canvas.fit_circuit()),
-        ]:
+
+        top_buttons = [
+            ("add_document", "New Schematic", None),
+            ("small_folder", "Open Schematic (Ctrl+O)", self._open_file_dialog),
+            ("save", "Revert / Reload from Disk", lambda: self.current_path and self.load_file(self.current_path)),
+            ("sheetset", "Page Settings", None),
+            ("print_button", "Print", None),
+            None,
+            ("copy", "Copy", None),
+            ("paste", "Paste", None),
+            ("undo", "Undo Last Apply (Ctrl+Z)", self._undo_last),
+            ("redo", "Redo", None),
+            None,
+            ("find", "Find", None),
+            ("refresh", "Reload Schematic", lambda: self.current_path and self.load_file(self.current_path, preserve_view=True)),
+            ("zoom_in", "Zoom In", lambda: self.canvas.scale(1.2, 1.2)),
+            ("zoom_out", "Zoom Out", lambda: self.canvas.scale(1 / 1.2, 1 / 1.2)),
+            ("zoom_fit_in_page", "Zoom to Fit (F)", lambda: self.canvas.fit_circuit()),
+            ("zoom_area", "Zoom Area", None),
+            None,
+            ("erc", "Pin-Pointer Omission Check", self._show_all_omissions_toast),
+            ("annotate", "Annotate Schematic", None),
+            ("icon_cvpcb", "Assign Footprints", None),
+            ("file_bom", "Generate BOM", None),
+            ("export_to_pcbnew", "Switch to PCB Editor", None),
+            ("preference", "Preferences", None),
+        ]
+        for entry in top_buttons:
+            if entry is None:
+                tb.addSeparator()
+                continue
+            icon_name, tip, cb = entry
             b = QToolButton(tb)
-            b.setText(txt)
-            b.clicked.connect(cb)
+            b.setIcon(_kicon(icon_name))
+            b.setToolTip(tip)
+            if cb:
+                b.clicked.connect(cb)
             tb.addWidget(b)
 
         spacer = QWidget(tb)
@@ -187,12 +224,12 @@ class PinPointerWindow(QMainWindow):
         tb.addWidget(spacer)
 
         self._title_lbl = QLabel("untitled.kicad_sch", tb)
-        self._title_lbl.setStyleSheet("color: #BDBDBD; font-size: 11px; padding-right: 8px; background: transparent;")
+        self._title_lbl.setStyleSheet("color: #444444; font-size: 11px; padding-right: 8px; background: transparent;")
         tb.addWidget(self._title_lbl)
 
         self._status_pill = QLabel("Warming up", tb)
         self._status_pill.setStyleSheet(
-            "color: #FFD599; background: #4A3514; border-radius: 3px; padding: 2px 8px; "
+            "color: #A65E00; background: #FDF1DC; border-radius: 3px; padding: 2px 8px; "
             "font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600;"
         )
         tb.addWidget(self._status_pill)
@@ -206,26 +243,26 @@ class PinPointerWindow(QMainWindow):
         outer.setSpacing(0)
 
         splitter = QSplitter(Qt.Horizontal, central)
-        splitter.setStyleSheet("QSplitter::handle { background: #1E1E1E; width: 2px; }")
+        splitter.setStyleSheet("QSplitter::handle { background: #C8C8C8; width: 2px; }")
         outer.addWidget(splitter, 1)
 
-        # Left Dock matching KiCad 10 (Properties + Schematic Hierarchy + Selection Filter)
+        # Left Dock matching KiCad 10 Light Mode (Properties + Schematic Hierarchy + Selection Filter)
         left_dock = QWidget(splitter)
         left_dock.setMinimumWidth(200)
         left_dock.setMaximumWidth(275)
-        left_dock.setStyleSheet("background: #262626; color: #E6E6E6;")
+        left_dock.setStyleSheet("background: #F7F7F7; color: #1E1E1E;")
         ld_lay = QVBoxLayout(left_dock)
         ld_lay.setContentsMargins(0, 0, 0, 0)
         ld_lay.setSpacing(0)
 
-        hdr_style = "background: #333333; color: #E6E6E6; padding: 4px 8px; font-size: 11px; font-weight: 600; border-top: 1px solid #1E1E1E; border-bottom: 1px solid #1E1E1E;"
+        hdr_style = "background: #E4E4E4; color: #1E1E1E; padding: 4px 8px; font-size: 11px; font-weight: 600; border-top: 1px solid #C8C8C8; border-bottom: 1px solid #C8C8C8;"
 
         prop_hdr = QLabel("Properties", left_dock)
         prop_hdr.setStyleSheet(hdr_style)
         ld_lay.addWidget(prop_hdr)
         self._prop_lbl = QLabel("Hover or click any chip pin", left_dock)
         self._prop_lbl.setWordWrap(True)
-        self._prop_lbl.setStyleSheet("color: #9E9E9E; padding: 8px; font-size: 11px; background: #262626;")
+        self._prop_lbl.setStyleSheet("color: #555555; padding: 8px; font-size: 11px; background: #F7F7F7;")
         self._prop_lbl.setMinimumHeight(85)
         self._prop_lbl.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         ld_lay.addWidget(self._prop_lbl)
@@ -236,9 +273,9 @@ class PinPointerWindow(QMainWindow):
         self._tree = QTreeWidget(left_dock)
         self._tree.setHeaderHidden(True)
         self._tree.setStyleSheet(
-            "QTreeWidget { background: #262626; color: #E6E6E6; border: none; font-size: 11px; padding: 2px; }"
+            "QTreeWidget { background: #FFFFFF; color: #1E1E1E; border: none; font-size: 11px; padding: 2px; }"
             "QTreeWidget::item:selected { background: #E06C1F; color: #FFFFFF; }"
-            "QTreeWidget::item:hover { background: #383838; }"
+            "QTreeWidget::item:hover { background: #EFEFEF; }"
         )
         self._tree.itemClicked.connect(self._on_tree_item_clicked)
         ld_lay.addWidget(self._tree, 1)
@@ -253,29 +290,41 @@ class PinPointerWindow(QMainWindow):
         for fname in ("Anchor Chips", "Pin Hotspots", "Omission Markers", "Ghost Previews"):
             cb = QCheckBox(fname, filt_box)
             cb.setChecked(True)
-            cb.setStyleSheet("color: #CCCCCC; font-size: 11px;")
+            cb.setStyleSheet("color: #1E1E1E; font-size: 11px;")
             filt_lay.addWidget(cb)
         ld_lay.addWidget(filt_box)
 
         splitter.addWidget(left_dock)
 
-        # Left-inner KiCad options strip
+        # Left-inner KiCad options strip (literal KiCad SVG icons)
         left_strip = QFrame(central)
         left_strip.setFixedWidth(30)
         left_strip.setStyleSheet(
-            "QFrame { background: #303030; border-left: 1px solid #1E1E1E; border-right: 1px solid #1E1E1E; }"
-            "QToolButton { background: transparent; color: #DCDCDC; border: none; font-size: 12px; padding: 4px; }"
-            "QToolButton:hover { background: #444444; }"
+            "QFrame { background: #EFEFEF; border-left: 1px solid #C8C8C8; border-right: 1px solid #C8C8C8; }"
+            "QToolButton { background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 3px; }"
+            "QToolButton:hover { background: #DEDEDE; }"
+            "QToolButton:checked { background: #FDE8D7; border-color: #E06C1F; }"
         )
         ls_lay = QVBoxLayout(left_strip)
         ls_lay.setContentsMargins(2, 6, 2, 6)
-        ls_lay.setSpacing(4)
-        for icon_txt, tip in [("▦", "Grid"), ("mm", "Units: mm"), ("⌖", "Fit View")]:
+        ls_lay.setSpacing(3)
+        for icon_name, tip, checkable, checked, cb in [
+            ("grid", "Toggle Grid", True, True, lambda on: self.canvas.set_grid_visible(on)),
+            ("polar_coord", "Polar Coordinates", False, False, None),
+            ("unit_mm", "Millimeters", True, True, None),
+            ("cursor_shape", "Full-Window Crosshair", False, False, None),
+            ("hidden_pin", "Show Hidden Pins", False, False, None),
+            ("pin2pin", "Pin-Pointer Suggestions Active", True, True, None),
+        ]:
             lb = QToolButton(left_strip)
-            lb.setText(icon_txt)
+            lb.setIcon(_kicon(icon_name))
+            lb.setIconSize(QSize(18, 18))
             lb.setToolTip(tip)
-            if icon_txt == "⌖":
-                lb.clicked.connect(lambda: self.canvas.fit_circuit())
+            lb.setCheckable(checkable)
+            if checkable:
+                lb.setChecked(checked)
+            if cb:
+                lb.toggled.connect(cb)
             ls_lay.addWidget(lb)
         ls_lay.addStretch(1)
 
@@ -296,30 +345,53 @@ class PinPointerWindow(QMainWindow):
         splitter.addWidget(center_wrap)
         splitter.setSizes([225, 1020])
 
-        # Right KiCad-style slim vertical tool strip
+        # Right KiCad-style vertical drawing tool strip (literal KiCad SVG icons)
         right_strip = QFrame(central)
         right_strip.setFixedWidth(32)
         right_strip.setStyleSheet(
-            "QFrame { background: #303030; border-left: 1px solid #1E1E1E; }"
-            "QToolButton { background: transparent; color: #DCDCDC; border: 1px solid transparent; border-radius: 3px; font-size: 13px; padding: 4px; }"
-            "QToolButton:hover { background: #444444; }"
+            "QFrame { background: #EFEFEF; border-left: 1px solid #C8C8C8; }"
+            "QToolButton { background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 3px; }"
+            "QToolButton:hover { background: #DEDEDE; }"
+            "QToolButton:checked { background: #FDE8D7; border-color: #E06C1F; }"
         )
         r_lay = QVBoxLayout(right_strip)
         r_lay.setContentsMargins(2, 6, 2, 6)
-        r_lay.setSpacing(4)
-        for icon_txt, tip in [("↖", "Select / Hover Pins"), ("⊕", "Add Component (click pin suggestion)"), ("╱", "Wire"), ("A", "Net Label")]:
+        r_lay.setSpacing(3)
+        right_tools = [
+            ("cursor", "Select / Hover Pins", True),
+            ("net_highlight_schematic", "Highlight Net", False),
+            ("add_component", "Add Symbol (hover pin -> click suggestion)", False),
+            ("add_power", "Add Power Port", False),
+            ("add_line", "Draw Wire", False),
+            ("add_bus", "Draw Bus", False),
+            ("add_glabel", "Add Global Label", False),
+            ("add_hierar_pin", "Add Hierarchical Label", False),
+            ("add_junction", "Add Junction", False),
+            ("noconn", "Add No-Connect Flag", False),
+            ("text", "Add Text", False),
+            ("add_rectangle", "Draw Rectangle", False),
+            ("add_circle", "Draw Circle", False),
+            ("add_arc", "Draw Arc", False),
+            ("add_graphical_polygon", "Draw Polygon", False),
+            ("delete", "Delete", False),
+        ]
+        for icon_name, tip, checked in right_tools:
             rb = QToolButton(right_strip)
-            rb.setText(icon_txt)
+            rb.setIcon(_kicon(icon_name))
+            rb.setIconSize(QSize(20, 20))
             rb.setToolTip(tip)
+            if checked:
+                rb.setCheckable(True)
+                rb.setChecked(True)
             r_lay.addWidget(rb)
         r_lay.addStretch(1)
         outer.addWidget(right_strip)
 
-        # Bottom KiCad Dark Status Bar
+        # Bottom KiCad Light Status Bar
         sb = QStatusBar(self)
-        sb.setStyleSheet("QStatusBar { background: #2B2B2B; border-top: 1px solid #1E1E1E; color: #D8D8D8; font-size: 11px; }")
+        sb.setStyleSheet("QStatusBar { background: #EFEFEF; border-top: 1px solid #C8C8C8; color: #1E1E1E; font-size: 11px; }")
         self._coord_lbl = QLabel("X 0.00   Y 0.00   |   grid 1.27 mm   |   mm", sb)
-        self._coord_lbl.setStyleSheet("color: #D8D8D8; font-size: 11px; background: transparent;")
+        self._coord_lbl.setStyleSheet("color: #1E1E1E; font-size: 11px; background: transparent;")
         sb.addWidget(self._coord_lbl)
         self.setStatusBar(sb)
 
@@ -424,6 +496,17 @@ class PinPointerWindow(QMainWindow):
             ts = datetime.now().strftime("%H:%M")
             self._set_status(f"Synced {ts}", "#E5F3E9", "#246A3B")
 
+    def _show_all_omissions_toast(self) -> None:
+        if not self.chips_info:
+            self.show_toast("No anchor chips detected in schematic")
+            return
+        om = self._compute_omission_pins()
+        if not om:
+            self.show_toast("ERC / Omission Check: 0 omissions detected")
+        else:
+            pins_str = ", ".join(f"{c}.{p}" for c, p in sorted(om)[:6])
+            self.show_toast(f"Omission Check: {len(om)} flags ({pins_str})")
+
     def _on_cursor_moved(self, x_mm: float, y_mm: float) -> None:
         self._coord_lbl.setText(f"X: {x_mm:.2f} mm   Y: {y_mm:.2f} mm   |   Grid: 1.27 mm   |   Units: mm")
 
@@ -518,6 +601,12 @@ class PinPointerWindow(QMainWindow):
         self._active_hover = (chip_ref, pin_info)
         payload = self.engine.suggest_for_pin(
             self.current_design, self.chips_info, chip_ref, pin_info["pin_key"]
+        )
+        tgt = payload["target"]
+        self._prop_lbl.setText(
+            f"Ref: {tgt['chip_ref']}\nChip: {tgt['chip_key']}\nPin: {tgt['pin']}\n"
+            f"Functions: {', '.join(tgt['functions'][:4])}\n"
+            f"Pos: ({pin_info['x']:.2f}, {pin_info['y']:.2f}) mm"
         )
         self.card.set_data(payload)
 

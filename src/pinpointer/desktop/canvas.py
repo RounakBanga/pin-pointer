@@ -151,34 +151,46 @@ class SchematicCanvas(QGraphicsView):
         self._crop_rect = QRectF(0, 0, 297, 210)
         self._ghost: GhostPreviewItem | None = None
         self._hotspots: list[PinHotspotItem] = []
+        self.show_grid = True
+        self.show_omissions = True
+
+    def set_grid_visible(self, visible: bool) -> None:
+        self.show_grid = visible
+        self.viewport().update()
+
+    def set_omissions_visible(self, visible: bool) -> None:
+        self.show_omissions = visible
+        for hs in self._hotspots:
+            hs.setVisible(visible or not hs.has_omission)
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
-        # KiCad 10 Eeschema: dark gray outer surround (#484848) + #F5F4EF schematic sheet
-        painter.fillRect(rect, QColor("#484848"))
+        # KiCad 10 Eeschema Light Mode: soft gray outer surround (#DCDCDC) + #F5F4EF schematic sheet
+        painter.fillRect(rect, QColor("#DCDCDC"))
 
         if self._svg_item is not None:
             sheet_rect = self._svg_item.boundingRect()
-            painter.fillRect(sheet_rect, QColor("#F5F4EF"))
+            painter.fillRect(sheet_rect, QColor("#FFFFFF"))
 
-            # Subtle KiCad dot grid inside the schematic sheet
-            painter.save()
-            dot_pen = QPen(QColor("#A8A69E"), 0)
-            painter.setPen(dot_pen)
-            step = 5.08  # 200 mil / 4x 1.27mm for clean screen density
-            x0 = max(sheet_rect.left(), rect.left())
-            x1 = min(sheet_rect.right(), rect.right())
-            y0 = max(sheet_rect.top(), rect.top())
-            y1 = min(sheet_rect.bottom(), rect.bottom())
-            sx = int(x0 // step) * step
-            sy = int(y0 // step) * step
-            x = sx
-            while x <= x1:
-                y = sy
-                while y <= y1:
-                    painter.drawPoint(QPointF(x, y))
-                    y += step
-                x += step
-            painter.restore()
+            if self.show_grid:
+                # Subtle KiCad dot grid inside the schematic sheet
+                painter.save()
+                dot_pen = QPen(QColor("#A8A69E"), 0)
+                painter.setPen(dot_pen)
+                step = 5.08
+                x0 = max(sheet_rect.left(), rect.left())
+                x1 = min(sheet_rect.right(), rect.right())
+                y0 = max(sheet_rect.top(), rect.top())
+                y1 = min(sheet_rect.bottom(), rect.right() if False else rect.bottom())
+                sx = int(x0 // step) * step
+                sy = int(y0 // step) * step
+                x = sx
+                while x <= x1:
+                    y = sy
+                    while y <= y1:
+                        painter.drawPoint(QPointF(x, y))
+                        y += step
+                    x += step
+                painter.restore()
 
     def mouseMoveEvent(self, event):
         pt = self.mapToScene(event.pos())
