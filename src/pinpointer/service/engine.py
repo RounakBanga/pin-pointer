@@ -54,7 +54,10 @@ def export_kicad_svg(content: str) -> str | None:
                 timeout=15,
             )
             if res.returncode == 0:
-                svgs = list(out_dir.glob("*.svg"))
+                main_svg = out_dir / "board.svg"
+                if main_svg.exists():
+                    return main_svg.read_text(encoding="utf-8", errors="replace")
+                svgs = sorted(out_dir.glob("*.svg"))
                 if svgs:
                     return svgs[0].read_text(encoding="utf-8", errors="replace")
     except Exception as e:
