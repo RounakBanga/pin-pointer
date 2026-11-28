@@ -25,6 +25,13 @@ def test_click_suggestion_row_applies_and_undoes(tmp_path):
     win._on_models_loaded()
     win.show()
     win.load_file(work)
+
+    # load_file is always async now — spin processEvents until chips_info populated
+    import time as _time
+    deadline = _time.monotonic() + 30.0
+    while not win.chips_info and _time.monotonic() < deadline:
+        app.processEvents()
+        _time.sleep(0.05)
     app.processEvents()
 
     u1_en = next(p for p in win.chips_info["U1"]["pins"] if p["pin_key"] == "EN")

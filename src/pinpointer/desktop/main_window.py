@@ -40,6 +40,7 @@ from ..service.engine import (
     PinPointerEngine,
     collect_chip_pin_attachments,
     export_kicad_svg,
+    invalidate_svg_cache_for_path,
 )
 from .canvas import SchematicCanvas
 from .card import SuggestionCard
@@ -538,31 +539,16 @@ class PinPointerWindow(QMainWindow):
             self.show_toast(f"File not found: {path.name}")
             return
 
-        if async_load:
-            self._title_lbl.setText(f"{path.name} (loading…)")
-            self._file_loader = FileLoaderThread(path, self.engine.anchors, preserve_view, self)
-            self._file_loader.finished_load.connect(self._on_file_loaded)
-            self._file_loader.start()
-            return
-
-        content = path.read_text(encoding="utf-8", errors="replace")
-        design = parse_schematic(content, file_name=path.name)
-        svg_raw = export_kicad_svg(content)
-        if not svg_raw:
-            self.show_toast("kicad-cli SVG export failed")
-            return
-
-        from .svg_style import compute_circuit_bbox_mm, recolor_kicad_svg
-
-        self._on_file_loaded({
-            "ok": True,
-            "path": path,
-            "design": design,
-            "svg": recolor_kicad_svg(svg_raw),
-            "crop_bbox": compute_circuit_bbox_mm(design, pad_mm=15.0),
-            "chips_info": collect_chip_pin_attachments(design, self.engine.anchors),
-            "preserve_view": preserve_view,
-        })
+        # Always run off-thread — this keeps the UI responsive and prevents
+        # the kicad-cli "not responding" force-stop dialog on slow machines.
+        self._title_lbl.setText(f"{path.name} (loading…)")
+        # Kill any in-flight loader for a previous file
+        if self._file_loader and self._file_loader.isRunning():
+            self._file_loader.finished_load.disconnect()
+            self._file_loader.quit()
+        self._file_loader = FileLoaderThread(path, self.engine.anchors, preserve_view, self)
+        self._file_loader.finished_load.connect(self._on_file_loaded)
+        self._file_loader.start()
 
     def _on_file_loaded(self, result: dict[str, Any]) -> None:
         if not result.get("ok"):
@@ -663,8 +649,12 @@ class PinPointerWindow(QMainWindow):
             self.load_file(self.current_path, preserve_view=True)
 
     def _on_file_changed(self, changed_path: str) -> None:
-        # KiCad atomic saves replace the file; re-add to watcher after short delay
-        QTimer.singleShot(150, lambda: self.load_file(Path(changed_path), preserve_view=True, async_load=True))
+        # KiCad atomic saves replace the file; invalidate the SVG cache so we
+        # re-render the updated content, then re-add the path to the watcher.
+        p = Path(changed_path)
+        invalidate_svg_cache_for_path(p)
+        # Short delay so KiCad finishes writing before we read the file
+        QTimer.singleShot(150, lambda: self.load_file(p, preserve_view=True))
 
     def _on_pin_hovered(self, chip_ref: str, pin_info: dict[str, Any], global_pos: QPoint) -> None:
         self._leave_timer.stop()

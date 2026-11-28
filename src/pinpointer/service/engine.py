@@ -4,7 +4,9 @@ Used directly by the PySide6 desktop app (no HTTP round-trip) and by FastAPI.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import subprocess
 import tempfile
 import time
@@ -27,10 +29,85 @@ from ..stage2.reranker import Stage2Reranker
 
 logger = logging.getLogger(__name__)
 
+# ---------------------------------------------------------------------------
+# SVG disk cache — keyed by Blake2b hash of content so re-opening the same
+# unchanged file skips the ~600ms kicad-cli subprocess entirely.
+# The cache lives on-disk under ~/.cache/pinpointer/svg/ so it survives
+# process restarts and is shared across tabs / multiple app launches.
+# ---------------------------------------------------------------------------
+_SVG_CACHE_DIR = Path.home() / ".cache" / "pinpointer" / "svg"
+
+
+def _svg_cache_path(content_hash: str) -> Path:
+    return _SVG_CACHE_DIR / f"{content_hash}.svg"
+
+
+def _content_hash(content: str) -> str:
+    return hashlib.blake2b(content.encode(), digest_size=16).hexdigest()
+
+
+def get_cached_svg(content: str) -> str | None:
+    """Return cached SVG for *content* if it exists on disk, else None."""
+    h = _content_hash(content)
+    p = _svg_cache_path(h)
+    if p.exists():
+        try:
+            return p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            pass
+    return None
+
+
+def store_svg_cache(content: str, svg: str) -> None:
+    """Persist *svg* to the disk cache keyed by a hash of *content*."""
+    try:
+        _SVG_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        h = _content_hash(content)
+        _svg_cache_path(h).write_text(svg, encoding="utf-8")
+    except OSError:
+        pass  # cache write failure is non-fatal
+
+
+def invalidate_svg_cache_for_path(path: Path) -> None:
+    """Remove cached SVG for *path* by hashing its current on-disk content.
+
+    Called when QFileSystemWatcher detects a file change so the next load
+    regenerates a fresh SVG instead of returning stale cached data.
+    """
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace")
+        h = _content_hash(content)
+        cp = _svg_cache_path(h)
+        if cp.exists():
+            cp.unlink(missing_ok=True)
+            logger.debug(f"Invalidated SVG cache for {path.name}")
+    except OSError:
+        pass
+
 
 def export_kicad_svg(content: str, include_sheet: bool = True) -> str | None:
-    """Export schematic content to SVG using kicad-cli."""
+    """Export schematic content to SVG using kicad-cli.
+
+    Results are cached on disk keyed by a Blake2b hash of *content*.
+    On cache hit the ~600 ms kicad-cli subprocess is skipped entirely.
+    The subprocess runs with QT_QPA_PLATFORM=offscreen so kicad-cli never
+    tries to open a display and never shows the Qt "not responding" force-stop
+    dialog.
+    """
+    # --- cache lookup ---
+    cached = get_cached_svg(content)
+    if cached:
+        logger.debug("export_kicad_svg: cache hit")
+        return cached
+
     try:
+        # Suppress kicad-cli Qt GUI: set offscreen platform + clear DISPLAY.
+        # This eliminates the "application not responding" force-stop dialog
+        # that appeared when running headless.
+        env = os.environ.copy()
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        env.pop("DISPLAY", None)
+
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             sch_file = tmp / "board.kicad_sch"
@@ -46,14 +123,19 @@ def export_kicad_svg(content: str, include_sheet: bool = True) -> str | None:
                 capture_output=True,
                 text=True,
                 timeout=15,
+                env=env,
             )
             if res.returncode == 0:
                 main_svg = out_dir / "board.svg"
                 if main_svg.exists():
-                    return main_svg.read_text(encoding="utf-8", errors="replace")
-                svgs = sorted(out_dir.glob("*.svg"))
-                if svgs:
-                    return svgs[0].read_text(encoding="utf-8", errors="replace")
+                    svg = main_svg.read_text(encoding="utf-8", errors="replace")
+                else:
+                    svgs = sorted(out_dir.glob("*.svg"))
+                    svg = svgs[0].read_text(encoding="utf-8", errors="replace") if svgs else None
+
+                if svg:
+                    store_svg_cache(content, svg)
+                    return svg
     except Exception as e:
         logger.debug(f"kicad-cli SVG export failed: {e}")
     return None
