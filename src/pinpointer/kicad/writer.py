@@ -492,3 +492,56 @@ def apply_suggestion(
         diff_text=diff,
         message=f"Added {new_ref} ({val}) on {chip_ref}.{pin}",
     )
+
+
+def build_kicad_clipboard_snippet(label: str) -> str:
+    """Build a KiCad 10 S-expression fragment for pasting into Eeschema (Ctrl+V)."""
+    parts_lbl = label.split(":")
+    family = parts_lbl[0]
+    cfg = _load_footprints_cfg()
+    fp = cfg.get("footprints", {}).get(family, "")
+    val = cfg.get("modal_values", {}).get(label) or {
+        "resistor": "10k",
+        "capacitor": "100nF",
+        "inductor": "10uH",
+        "ferrite": "FB",
+        "led": "LED",
+        "diode": "1N4148",
+        "tvs_esd": "PESD5V0",
+        "switch": "SW_Push",
+        "crystal": "16MHz",
+        "transistor": "2N3904",
+        "connector": "Conn_01x02",
+    }.get(family, family)
+    lib_map = {
+        "resistor": ("Device", "R", "R?"),
+        "capacitor": ("Device", "C", "C?"),
+        "inductor": ("Device", "L", "L?"),
+        "ferrite": ("Device", "L", "FB?"),
+        "led": ("Device", "LED", "D?"),
+        "diode": ("Device", "D", "D?"),
+        "tvs_esd": ("Device", "D", "D?"),
+        "switch": ("Switch", "SW_Push", "SW?"),
+        "crystal": ("Device", "Crystal", "Y?"),
+        "transistor": ("Device", "Q_NPN", "Q?"),
+        "connector": ("Connector_Generic", "Conn_01x02", "J?"),
+    }
+    lib_prefix, sym_name, ref_tpl = lib_map.get(family, ("Device", family, "U?"))
+    if family not in lib_map and KICAD_SYM_DIR.exists():
+        needle = f'(symbol "{family}"'
+        for sym_file in sorted(KICAD_SYM_DIR.glob("*.kicad_sym")):
+            if needle in sym_file.read_text(encoding="utf-8", errors="ignore"):
+                lib_prefix, sym_name, ref_tpl = sym_file.stem, family, "U?"
+                break
+
+    return (
+        "(kicad_sch (version 20231120) (generator \"pinpointer\")\n"
+        f'  (symbol (lib_id "{lib_prefix}:{sym_name}") (at 0 0 0) (unit 1)\n'
+        "    (in_bom yes) (on_board yes) (dnp no)\n"
+        f'    (uuid "{uuid.uuid4()}")\n'
+        f'    (property "Reference" "{ref_tpl}" (at 2.54 -1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
+        f'    (property "Value" "{val}" (at 2.54 1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
+        f'    (property "Footprint" "{fp}" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))\n'
+        "  )\n"
+        ")"
+    )

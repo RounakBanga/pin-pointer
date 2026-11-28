@@ -7,10 +7,44 @@ Chain:
 """
 from __future__ import annotations
 
+import json
+import subprocess
 from pathlib import Path
 from typing import Iterable
 
 import psutil
+
+
+def launch_in_kicad(sch_path: Path) -> bool:
+    """Open *sch_path* in real KiCad Eeschema (detached)."""
+    try:
+        subprocess.Popen(["eeschema", str(Path(sch_path).resolve())], start_new_session=True)
+        return True
+    except OSError:
+        return False
+
+
+def _discover_from_kicad_mru() -> Path | None:
+    """Read KiCad 10 MRU schematic/project paths from kicad_common.json."""
+    cfg = Path.home() / ".config" / "kicad" / "10.0" / "kicad_common.json"
+    if not cfg.exists():
+        return None
+    try:
+        data = json.loads(cfg.read_text(encoding="utf-8", errors="ignore"))
+        mru = data.get("session", {}).get("mru_path") or data.get("mru") or []
+        if isinstance(mru, str):
+            mru = [mru]
+        for entry in mru:
+            p = Path(str(entry))
+            if p.suffix == ".kicad_pro":
+                sch = p.with_suffix(".kicad_sch")
+                if sch.exists():
+                    return sch.resolve()
+            elif p.suffix == ".kicad_sch" and p.exists():
+                return p.resolve()
+    except Exception:
+        return None
+    return None
 
 
 def is_open_in_kicad(sch_path: Path) -> bool:
@@ -57,7 +91,12 @@ def discover_active_schematic(search_roots: Iterable[Path] | None = None) -> Pat
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
 
-    # 3. Fallback: most recently modified .kicad_sch
+    # 3. KiCad 10 MRU in ~/.config/kicad/10.0/kicad_common.json
+    mru_hit = _discover_from_kicad_mru()
+    if mru_hit is not None:
+        return mru_hit
+
+    # 4. Fallback: most recently modified .kicad_sch
     candidates: list[Path] = []
     for root in roots:
         candidates.extend(root.glob("*.kicad_sch"))

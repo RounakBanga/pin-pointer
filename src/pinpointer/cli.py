@@ -20,13 +20,16 @@ def main():
 @main.command()
 @click.argument("schematic", type=click.Path(exists=True), required=False)
 @click.option("--frameless", is_flag=True, help="Borderless window.")
-@click.option("--always-on-top", is_flag=True, help="Keep companion window above KiCad.")
-def app(schematic: str | None, frameless: bool, always_on_top: bool):
-    """Launch the native Pin-Pointer KiCad companion desktop app."""
+@click.option("--always-on-top/--no-always-on-top", default=True, help="Keep Pin-Pointer layer above KiCad.")
+@click.option("--compact", is_flag=True, help="Start in compact 360px overlay rail mode.")
+def app(schematic: str | None, frameless: bool, always_on_top: bool, compact: bool):
+    """Launch the Pin-Pointer companion overlay layer on top of KiCad."""
     from .desktop.main_window import launch_desktop_app
 
     sch_path = Path(schematic).resolve() if schematic else None
-    raise SystemExit(launch_desktop_app(sch_path, frameless=frameless, always_on_top=always_on_top))
+    raise SystemExit(
+        launch_desktop_app(sch_path, frameless=frameless, always_on_top=always_on_top, compact=compact)
+    )
 
 
 @main.command()
