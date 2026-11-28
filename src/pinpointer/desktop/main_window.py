@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 
 from ..kicad.discovery import discover_active_schematic, is_open_in_kicad
 from ..kicad.writer import apply_suggestion, restore_backup
+from ..normalize.anchors import AnchorRegistry
 from ..omission.detector import detect_omissions
 from ..parse import ParsedDesign, parse_schematic
 from ..service.engine import (
@@ -56,6 +57,39 @@ class ModelLoaderThread(QThread):
     def run(self):
         self.engine.load_models()
         self.loaded.emit()
+
+
+class FileLoaderThread(QThread):
+    """Parses .kicad_sch and runs kicad-cli SVG export off the main GUI thread."""
+    finished_load = Signal(object)
+
+    def __init__(self, path: Path, anchors: AnchorRegistry, preserve_view: bool, parent=None):
+        super().__init__(parent)
+        self.path = path
+        self.anchors = anchors
+        self.preserve_view = preserve_view
+
+    def run(self):
+        from .svg_style import compute_circuit_bbox_mm, recolor_kicad_svg
+
+        content = self.path.read_text(encoding="utf-8", errors="replace")
+        design = parse_schematic(content, file_name=self.path.name)
+        svg_raw = export_kicad_svg(content)
+        if not svg_raw:
+            self.finished_load.emit({"ok": False, "path": self.path})
+            return
+        svg_styled = recolor_kicad_svg(svg_raw)
+        crop_bbox = compute_circuit_bbox_mm(design, pad_mm=15.0)
+        chips_info = collect_chip_pin_attachments(design, self.anchors)
+        self.finished_load.emit({
+            "ok": True,
+            "path": self.path,
+            "design": design,
+            "svg": svg_styled,
+            "crop_bbox": crop_bbox,
+            "chips_info": chips_info,
+            "preserve_view": self.preserve_view,
+        })
 
 
 class PinPointerWindow(QMainWindow):
@@ -90,6 +124,7 @@ class PinPointerWindow(QMainWindow):
         self._active_hover: tuple[str, dict[str, Any]] | None = None
         self._undo_stack: list[tuple[Path, str]] = []  # (path, backup_path)
         self._apply_callback = self._apply_suggestion_to_file
+        self._file_loader: FileLoaderThread | None = None
 
         self._watcher = QFileSystemWatcher(self)
         self._watcher.fileChanged.connect(self._on_file_changed)
@@ -113,11 +148,11 @@ class PinPointerWindow(QMainWindow):
         self._loader.start()
 
         if schematic_path and Path(schematic_path).exists():
-            QTimer.singleShot(20, lambda: self.load_file(Path(schematic_path)))
+            QTimer.singleShot(10, lambda: self.load_file(Path(schematic_path), async_load=True))
         else:
             discovered = discover_active_schematic([self.root_dir / "demo", Path.cwd()])
             if discovered:
-                QTimer.singleShot(20, lambda p=discovered: self.load_file(p))
+                QTimer.singleShot(10, lambda p=discovered: self.load_file(p, async_load=True))
 
     def _load_bundled_fonts(self) -> None:
         fonts_dir = Path(__file__).parent / "assets" / "fonts"
@@ -497,10 +532,17 @@ class PinPointerWindow(QMainWindow):
         if path:
             self.load_file(Path(path))
 
-    def load_file(self, path: Path, preserve_view: bool = False) -> None:
+    def load_file(self, path: Path, preserve_view: bool = False, async_load: bool = False) -> None:
         path = Path(path).resolve()
         if not path.exists():
             self.show_toast(f"File not found: {path.name}")
+            return
+
+        if async_load:
+            self._title_lbl.setText(f"{path.name} (loading…)")
+            self._file_loader = FileLoaderThread(path, self.engine.anchors, preserve_view, self)
+            self._file_loader.finished_load.connect(self._on_file_loaded)
+            self._file_loader.start()
             return
 
         content = path.read_text(encoding="utf-8", errors="replace")
@@ -512,9 +554,26 @@ class PinPointerWindow(QMainWindow):
 
         from .svg_style import compute_circuit_bbox_mm, recolor_kicad_svg
 
-        svg_styled = recolor_kicad_svg(svg_raw)
-        crop_bbox = compute_circuit_bbox_mm(design, pad_mm=15.0)
-        chips_info = collect_chip_pin_attachments(design, self.engine.anchors)
+        self._on_file_loaded({
+            "ok": True,
+            "path": path,
+            "design": design,
+            "svg": recolor_kicad_svg(svg_raw),
+            "crop_bbox": compute_circuit_bbox_mm(design, pad_mm=15.0),
+            "chips_info": collect_chip_pin_attachments(design, self.engine.anchors),
+            "preserve_view": preserve_view,
+        })
+
+    def _on_file_loaded(self, result: dict[str, Any]) -> None:
+        if not result.get("ok"):
+            self.show_toast("kicad-cli SVG export failed")
+            return
+        path: Path = result["path"]
+        design: ParsedDesign = result["design"]
+        svg_styled: str = result["svg"]
+        crop_bbox = result["crop_bbox"]
+        chips_info = result["chips_info"]
+        preserve_view: bool = result["preserve_view"]
 
         self.current_path = path
         self.current_design = design
@@ -605,7 +664,7 @@ class PinPointerWindow(QMainWindow):
 
     def _on_file_changed(self, changed_path: str) -> None:
         # KiCad atomic saves replace the file; re-add to watcher after short delay
-        QTimer.singleShot(150, lambda: self.load_file(Path(changed_path), preserve_view=True))
+        QTimer.singleShot(150, lambda: self.load_file(Path(changed_path), preserve_view=True, async_load=True))
 
     def _on_pin_hovered(self, chip_ref: str, pin_info: dict[str, Any], global_pos: QPoint) -> None:
         self._leave_timer.stop()
@@ -641,7 +700,10 @@ class PinPointerWindow(QMainWindow):
         self.canvas.clear_ghost()
 
     def _show_card_for_pin(self, chip_ref: str, pin_info: dict[str, Any], global_pos: QPoint) -> None:
-        if not self.engine.models_loaded or not self.current_design:
+        if not self.current_design:
+            return
+        if not self.engine.models_loaded:
+            self.show_toast("Warming up ML models — hover again in a moment")
             return
         self._active_hover = (chip_ref, pin_info)
         payload = self.engine.suggest_for_pin(

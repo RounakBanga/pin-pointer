@@ -29,8 +29,15 @@ class HintEmbedder:
         if self._model is None:
             from sentence_transformers import SentenceTransformer
 
-            self._model = SentenceTransformer(self.model_name, device="cpu")
+            try:
+                self._model = SentenceTransformer(self.model_name, device="cpu", local_files_only=True)
+            except Exception:
+                self._model = SentenceTransformer(self.model_name, device="cpu")
         return self._model
+
+    def warmup(self) -> None:
+        """Pre-load SentenceTransformer weights (safe to call from a background thread)."""
+        self._get_model()
 
     @staticmethod
     def hints_to_text(hints: list[dict[str, str]]) -> str:

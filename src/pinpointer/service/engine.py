@@ -130,6 +130,7 @@ class PinPointerEngine:
         self.embedder: HintEmbedder | None = None
         self.models_loaded = False
         self._hint_cache: dict[str, np.ndarray | None] = {}
+        self._suggest_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._filters = self._load_filters()
 
     def _load_filters(self) -> dict[str, Any]:
@@ -193,7 +194,8 @@ class PinPointerEngine:
         emb_path = self.root_dir / "models" / "hint_embedder.pkl"
         if emb_path.exists() and self.embedder is None:
             self.embedder = HintEmbedder.load(emb_path)
-            logger.info("Loaded HintEmbedder")
+            self.embedder.warmup()
+            logger.info("Loaded and warmed up HintEmbedder")
 
         self.models_loaded = self.stage1 is not None
 
@@ -214,6 +216,12 @@ class PinPointerEngine:
     ) -> dict[str, Any]:
         """Compute top-3 suggestions + omission flags for a chip pin."""
         t0 = time.perf_counter()
+        cache_key = (design.design_uid, chip_ref, pin_name_or_key)
+        if cache_key in self._suggest_cache:
+            cached = dict(self._suggest_cache[cache_key])
+            cached["meta"] = {"latency_ms": round((time.perf_counter() - t0) * 1000, 2)}
+            return cached
+
         chip = chips_info.get(chip_ref)
         if not chip:
             raise KeyError(f"Anchor chip {chip_ref} not found")
@@ -302,7 +310,7 @@ class PinPointerEngine:
         )
 
         latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-        return {
+        payload = {
             "design": {"file": design.file_name},
             "target": {
                 "chip_ref": chip["chip_ref"],
@@ -316,3 +324,5 @@ class PinPointerEngine:
             "flags": flags,
             "meta": {"latency_ms": latency_ms},
         }
+        self._suggest_cache[cache_key] = payload
+        return payload
