@@ -128,6 +128,13 @@ class PinPointerWindow(QMainWindow):
 
     def _build_ui(self) -> None:
         self.setWindowTitle("Schematic Editor — Pin-Pointer")
+        self.setStyleSheet(
+            "QMainWindow { background: #2B2B2B; color: #E6E6E6; }"
+            "QMenuBar { background: #2B2B2B; color: #E6E6E6; border-bottom: 1px solid #1E1E1E; font-size: 12px; }"
+            "QMenuBar::item:selected { background: #3E3E3E; }"
+            "QMenu { background: #2D2D2D; color: #E6E6E6; border: 1px solid #444; }"
+            "QMenu::item:selected { background: #E06C1F; color: #FFFFFF; }"
+        )
 
         # KiCad-style Menu Bar
         menubar = self.menuBar()
@@ -145,16 +152,20 @@ class PinPointerWindow(QMainWindow):
         m_view.addAction("Zoom Out", lambda: self.canvas.scale(1 / 1.2, 1 / 1.2))
         m_view.addAction("Zoom to Fit\tF", lambda: self.canvas.fit_circuit())
 
+        menubar.addMenu("&Place")
+        menubar.addMenu("&Inspect")
         m_tools = menubar.addMenu("&Tools")
         m_tools.addAction("Toggle Evidence Counts (i)", lambda: self.card.toggle_evidence())
+        menubar.addMenu("&Preferences")
+        menubar.addMenu("&Help")
 
-        # KiCad-style Top Toolbar
+        # KiCad 10 Dark Top Toolbar
         tb = QToolBar("Main Toolbar", self)
         tb.setMovable(False)
         tb.setStyleSheet(
-            "QToolBar { background: #EFEFEF; border-bottom: 1px solid #C8C8C8; spacing: 4px; padding: 2px 6px; }"
-            "QToolButton { background: transparent; color: #1E1E1E; border: 1px solid transparent; border-radius: 3px; padding: 4px 7px; font-size: 11px; }"
-            "QToolButton:hover { background: #E0E0E0; border-color: #BDBDBD; }"
+            "QToolBar { background: #303030; border-bottom: 1px solid #1E1E1E; spacing: 3px; padding: 3px 6px; }"
+            "QToolButton { background: transparent; color: #E6E6E6; border: 1px solid transparent; border-radius: 3px; padding: 4px 7px; font-size: 11px; }"
+            "QToolButton:hover { background: #424242; border-color: #555555; }"
         )
         self.addToolBar(Qt.TopToolBarArea, tb)
         for txt, cb in [
@@ -171,23 +182,23 @@ class PinPointerWindow(QMainWindow):
             tb.addWidget(b)
 
         spacer = QWidget(tb)
-        from PySide6.QtWidgets import QSizePolicy
+        from PySide6.QtWidgets import QCheckBox, QSizePolicy
         spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tb.addWidget(spacer)
 
-        self._title_lbl = QLabel("No schematic", tb)
-        self._title_lbl.setStyleSheet("color: #444444; font-size: 11px; padding-right: 8px;")
+        self._title_lbl = QLabel("untitled.kicad_sch", tb)
+        self._title_lbl.setStyleSheet("color: #BDBDBD; font-size: 11px; padding-right: 8px; background: transparent;")
         tb.addWidget(self._title_lbl)
 
         self._status_pill = QLabel("Warming up", tb)
         self._status_pill.setStyleSheet(
-            "color: #A65E00; background: #FDF1DC; border-radius: 3px; padding: 2px 8px; "
+            "color: #FFD599; background: #4A3514; border-radius: 3px; padding: 2px 8px; "
             "font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600;"
         )
         tb.addWidget(self._status_pill)
         self._hud = tb
 
-        # Main workspace: Left Schematic Hierarchy/Chip Tree + Center Canvas + Right KiCad Tool Strip
+        # Main workspace: Left KiCad Dock (Properties / Hierarchy / Filter) + Left Strip + Canvas + Right Strip
         central = QWidget(self)
         self.setCentralWidget(central)
         outer = QHBoxLayout(central)
@@ -195,36 +206,103 @@ class PinPointerWindow(QMainWindow):
         outer.setSpacing(0)
 
         splitter = QSplitter(Qt.Horizontal, central)
+        splitter.setStyleSheet("QSplitter::handle { background: #1E1E1E; width: 2px; }")
         outer.addWidget(splitter, 1)
 
-        # Left KiCad-style Schematic Hierarchy / Anchor Chips Panel
-        self._tree = QTreeWidget(splitter)
-        self._tree.setHeaderLabel("Schematic Hierarchy")
-        self._tree.setMinimumWidth(190)
-        self._tree.setMaximumWidth(270)
+        # Left Dock matching KiCad 10 (Properties + Schematic Hierarchy + Selection Filter)
+        left_dock = QWidget(splitter)
+        left_dock.setMinimumWidth(200)
+        left_dock.setMaximumWidth(275)
+        left_dock.setStyleSheet("background: #262626; color: #E6E6E6;")
+        ld_lay = QVBoxLayout(left_dock)
+        ld_lay.setContentsMargins(0, 0, 0, 0)
+        ld_lay.setSpacing(0)
+
+        hdr_style = "background: #333333; color: #E6E6E6; padding: 4px 8px; font-size: 11px; font-weight: 600; border-top: 1px solid #1E1E1E; border-bottom: 1px solid #1E1E1E;"
+
+        prop_hdr = QLabel("Properties", left_dock)
+        prop_hdr.setStyleSheet(hdr_style)
+        ld_lay.addWidget(prop_hdr)
+        self._prop_lbl = QLabel("Hover or click any chip pin", left_dock)
+        self._prop_lbl.setWordWrap(True)
+        self._prop_lbl.setStyleSheet("color: #9E9E9E; padding: 8px; font-size: 11px; background: #262626;")
+        self._prop_lbl.setMinimumHeight(85)
+        self._prop_lbl.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        ld_lay.addWidget(self._prop_lbl)
+
+        hier_hdr = QLabel("Schematic Hierarchy", left_dock)
+        hier_hdr.setStyleSheet(hdr_style)
+        ld_lay.addWidget(hier_hdr)
+        self._tree = QTreeWidget(left_dock)
+        self._tree.setHeaderHidden(True)
         self._tree.setStyleSheet(
-            "QTreeWidget { background: #F7F7F7; color: #1E1E1E; border: none; border-right: 1px solid #C8C8C8; font-size: 11px; }"
-            "QHeaderView::section { background: #EAEAEA; color: #333; border: none; border-bottom: 1px solid #C8C8C8; padding: 4px 6px; font-size: 11px; font-weight: 600; }"
+            "QTreeWidget { background: #262626; color: #E6E6E6; border: none; font-size: 11px; padding: 2px; }"
+            "QTreeWidget::item:selected { background: #E06C1F; color: #FFFFFF; }"
+            "QTreeWidget::item:hover { background: #383838; }"
         )
         self._tree.itemClicked.connect(self._on_tree_item_clicked)
-        splitter.addWidget(self._tree)
+        ld_lay.addWidget(self._tree, 1)
 
-        self.canvas = SchematicCanvas(splitter)
+        filt_hdr = QLabel("Selection Filter", left_dock)
+        filt_hdr.setStyleSheet(hdr_style)
+        ld_lay.addWidget(filt_hdr)
+        filt_box = QWidget(left_dock)
+        filt_lay = QVBoxLayout(filt_box)
+        filt_lay.setContentsMargins(8, 6, 8, 8)
+        filt_lay.setSpacing(3)
+        for fname in ("Anchor Chips", "Pin Hotspots", "Omission Markers", "Ghost Previews"):
+            cb = QCheckBox(fname, filt_box)
+            cb.setChecked(True)
+            cb.setStyleSheet("color: #CCCCCC; font-size: 11px;")
+            filt_lay.addWidget(cb)
+        ld_lay.addWidget(filt_box)
+
+        splitter.addWidget(left_dock)
+
+        # Left-inner KiCad options strip
+        left_strip = QFrame(central)
+        left_strip.setFixedWidth(30)
+        left_strip.setStyleSheet(
+            "QFrame { background: #303030; border-left: 1px solid #1E1E1E; border-right: 1px solid #1E1E1E; }"
+            "QToolButton { background: transparent; color: #DCDCDC; border: none; font-size: 12px; padding: 4px; }"
+            "QToolButton:hover { background: #444444; }"
+        )
+        ls_lay = QVBoxLayout(left_strip)
+        ls_lay.setContentsMargins(2, 6, 2, 6)
+        ls_lay.setSpacing(4)
+        for icon_txt, tip in [("▦", "Grid"), ("mm", "Units: mm"), ("⌖", "Fit View")]:
+            lb = QToolButton(left_strip)
+            lb.setText(icon_txt)
+            lb.setToolTip(tip)
+            if icon_txt == "⌖":
+                lb.clicked.connect(lambda: self.canvas.fit_circuit())
+            ls_lay.addWidget(lb)
+        ls_lay.addStretch(1)
+
+        center_wrap = QWidget(splitter)
+        cw_lay = QHBoxLayout(center_wrap)
+        cw_lay.setContentsMargins(0, 0, 0, 0)
+        cw_lay.setSpacing(0)
+        cw_lay.addWidget(left_strip)
+
+        self.canvas = SchematicCanvas(center_wrap)
         self.canvas.pin_hovered.connect(self._on_pin_hovered)
         self.canvas.pin_left.connect(self._on_pin_left)
         self.canvas.pin_clicked.connect(self._on_pin_clicked)
         self.canvas.canvas_clicked.connect(self._on_canvas_clicked)
         self.canvas.cursor_moved_mm.connect(self._on_cursor_moved)
-        splitter.addWidget(self.canvas)
-        splitter.setSizes([210, 1030])
+        cw_lay.addWidget(self.canvas, 1)
+
+        splitter.addWidget(center_wrap)
+        splitter.setSizes([225, 1020])
 
         # Right KiCad-style slim vertical tool strip
         right_strip = QFrame(central)
-        right_strip.setFixedWidth(34)
+        right_strip.setFixedWidth(32)
         right_strip.setStyleSheet(
-            "QFrame { background: #EFEFEF; border-left: 1px solid #C8C8C8; }"
-            "QToolButton { background: transparent; color: #333; border: 1px solid transparent; border-radius: 3px; font-size: 13px; padding: 4px; }"
-            "QToolButton:hover { background: #E0E0E0; }"
+            "QFrame { background: #303030; border-left: 1px solid #1E1E1E; }"
+            "QToolButton { background: transparent; color: #DCDCDC; border: 1px solid transparent; border-radius: 3px; font-size: 13px; padding: 4px; }"
+            "QToolButton:hover { background: #444444; }"
         )
         r_lay = QVBoxLayout(right_strip)
         r_lay.setContentsMargins(2, 6, 2, 6)
@@ -237,10 +315,11 @@ class PinPointerWindow(QMainWindow):
         r_lay.addStretch(1)
         outer.addWidget(right_strip)
 
-        # Bottom KiCad Status Bar
+        # Bottom KiCad Dark Status Bar
         sb = QStatusBar(self)
-        sb.setStyleSheet("QStatusBar { background: #EFEFEF; border-top: 1px solid #C8C8C8; color: #333; font-size: 11px; }")
-        self._coord_lbl = QLabel("X: 0.00 mm   Y: 0.00 mm   |   Grid: 1.27 mm   |   Units: mm", sb)
+        sb.setStyleSheet("QStatusBar { background: #2B2B2B; border-top: 1px solid #1E1E1E; color: #D8D8D8; font-size: 11px; }")
+        self._coord_lbl = QLabel("X 0.00   Y 0.00   |   grid 1.27 mm   |   mm", sb)
+        self._coord_lbl.setStyleSheet("color: #D8D8D8; font-size: 11px; background: transparent;")
         sb.addWidget(self._coord_lbl)
         self.setStatusBar(sb)
 

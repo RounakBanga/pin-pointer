@@ -153,20 +153,32 @@ class SchematicCanvas(QGraphicsView):
         self._hotspots: list[PinHotspotItem] = []
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
-        # KiCad Eeschema default white canvas with subtle dot grid
-        painter.fillRect(rect, QColor("#FFFFFF"))
+        # KiCad 10 Eeschema: dark gray outer surround (#484848) + #F5F4EF schematic sheet
+        painter.fillRect(rect, QColor("#484848"))
 
-        painter.save()
-        painter.resetTransform()
-        vp_rect = self.viewport().rect()
-        step = 20
-        dot_pen = QPen(QColor("#C6C6C6"), 1.2)
-        painter.setPen(dot_pen)
+        if self._svg_item is not None:
+            sheet_rect = self._svg_item.boundingRect()
+            painter.fillRect(sheet_rect, QColor("#F5F4EF"))
 
-        for x in range(0, vp_rect.width(), step):
-            for y in range(0, vp_rect.height(), step):
-                painter.drawPoint(x, y)
-        painter.restore()
+            # Subtle KiCad dot grid inside the schematic sheet
+            painter.save()
+            dot_pen = QPen(QColor("#A8A69E"), 0)
+            painter.setPen(dot_pen)
+            step = 5.08  # 200 mil / 4x 1.27mm for clean screen density
+            x0 = max(sheet_rect.left(), rect.left())
+            x1 = min(sheet_rect.right(), rect.right())
+            y0 = max(sheet_rect.top(), rect.top())
+            y1 = min(sheet_rect.bottom(), rect.bottom())
+            sx = int(x0 // step) * step
+            sy = int(y0 // step) * step
+            x = sx
+            while x <= x1:
+                y = sy
+                while y <= y1:
+                    painter.drawPoint(QPointF(x, y))
+                    y += step
+                x += step
+            painter.restore()
 
     def mouseMoveEvent(self, event):
         pt = self.mapToScene(event.pos())
