@@ -134,5 +134,42 @@ def suggest(schematic: str, ref: str, pin: str, json_out: bool):
     click.echo(f"\n({data['meta']['latency_ms']} ms)")
 
 
+@main.command()
+@click.argument("schematic", type=click.Path(exists=True))
+@click.option("--json-out", is_flag=True, help="Output raw JSON.")
+def lint(schematic: str, json_out: bool):
+    """Run whole-schematic omission & datasheet lint on a .kicad_sch file."""
+    from .omission.detector import detect_omissions
+    from .parse import parse_schematic
+    from .service.engine import PinPointerEngine, collect_chip_pin_attachments
+
+    sch_path = Path(schematic).resolve()
+    engine = PinPointerEngine()
+    engine.load_models()
+    design = parse_schematic(sch_path.read_text(encoding="utf-8", errors="replace"), file_name=sch_path.name)
+    chips = collect_chip_pin_attachments(design, engine.anchors)
+
+    all_flags = []
+    for c in chips.values():
+        flags = detect_omissions(
+            chip_key=c["chip_key"],
+            chip_ref=c["chip_ref"],
+            pin_attachments=c["attachments_by_pin"],
+            rules_engine=engine.rules,
+            stage1_model=engine.stage1,
+        )
+        all_flags.extend(flags)
+
+    if json_out:
+        click.echo(json.dumps({"file": sch_path.name, "flags": all_flags}, indent=2))
+        return
+
+    click.echo(f"\n{sch_path.name} — {len(chips)} anchor chip(s), {len(all_flags)} omission flag(s)")
+    click.echo("-" * 60)
+    for fl in all_flags:
+        prev = f" ({round(fl['prevalence']*100)}%)" if fl.get("prevalence") else ""
+        click.echo(f"  [{fl['severity'].upper()}] {fl['chip_ref']}.{fl['pin']}: {fl['description']}{prev}")
+
+
 if __name__ == "__main__":
     main()

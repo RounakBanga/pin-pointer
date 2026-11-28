@@ -187,12 +187,12 @@ class PinPointerWindow(QMainWindow):
             ("sheetset", "Page Settings", None),
             ("print_button", "Print", None),
             None,
-            ("copy", "Copy", None),
+            ("copy", "Copy Top Suggestion (Ctrl+C)", self._copy_active_suggestion),
             ("paste", "Paste", None),
             ("undo", "Undo Last Apply (Ctrl+Z)", self._undo_last),
             ("redo", "Redo", None),
             None,
-            ("find", "Find", None),
+            ("find", "Find Chip / Pin (Ctrl+F)", self._find_pin_dialog),
             ("refresh", "Reload Schematic", lambda: self.current_path and self.load_file(self.current_path, preserve_view=True)),
             ("zoom_in", "Zoom In", lambda: self.canvas.scale(1.2, 1.2)),
             ("zoom_out", "Zoom Out", lambda: self.canvas.scale(1 / 1.2, 1 / 1.2)),
@@ -203,7 +203,7 @@ class PinPointerWindow(QMainWindow):
             ("annotate", "Annotate Schematic", None),
             ("icon_cvpcb", "Assign Footprints", None),
             ("file_bom", "Generate BOM", None),
-            ("export_to_pcbnew", "Switch to PCB Editor", None),
+            ("export_to_pcbnew", "Switch to PCB Editor", self._launch_pcbnew),
             ("preference", "Preferences", None),
         ]
         for entry in top_buttons:
@@ -291,6 +291,8 @@ class PinPointerWindow(QMainWindow):
             cb = QCheckBox(fname, filt_box)
             cb.setChecked(True)
             cb.setStyleSheet("color: #1E1E1E; font-size: 11px;")
+            if fname == "Omission Markers":
+                cb.toggled.connect(lambda on: self.canvas.set_omissions_visible(on))
             filt_lay.addWidget(cb)
         ld_lay.addWidget(filt_box)
 
@@ -417,9 +419,51 @@ class PinPointerWindow(QMainWindow):
         QShortcut(QKeySequence("Escape"), self, self.dismiss_card)
         QShortcut(QKeySequence("I"), self, self.card.toggle_evidence)
         QShortcut(QKeySequence("Ctrl+O"), self, self._open_file_dialog)
+        QShortcut(QKeySequence("Ctrl+F"), self, self._find_pin_dialog)
+        QShortcut(QKeySequence("Ctrl+C"), self, self._copy_active_suggestion)
         QShortcut(QKeySequence("Ctrl+Z"), self, self._undo_last)
         for idx in (1, 2, 3):
             QShortcut(QKeySequence(str(idx)), self, lambda i=idx - 1: self._apply_index(i))
+
+    def _find_pin_dialog(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+        if not self.chips_info:
+            self.show_toast("No anchor chips in schematic")
+            return
+        query, ok = QInputDialog.getText(self, "Find Chip / Pin", "Enter pin or chip (e.g. EN, GPIO25, U5.EN):")
+        if not ok or not query.strip():
+            return
+        q = query.strip().upper()
+        for cref, cinfo in self.chips_info.items():
+            for pin in cinfo.get("pins", []):
+                full = f"{cref}.{pin['pin_key']}".upper()
+                if q == full or q in pin["pin_key"].upper() or q == cref.upper():
+                    self.canvas.centerOn(pin["x"], pin["y"])
+                    vp_pt = self.canvas.mapFromScene(pin["x"], pin["y"])
+                    g_pt = self.canvas.viewport().mapToGlobal(vp_pt)
+                    self._pinned_pin = (cref, pin)
+                    self._show_card_for_pin(cref, pin, g_pt)
+                    return
+        self.show_toast(f"No pin matching '{query}'")
+
+    def _copy_active_suggestion(self) -> None:
+        item = self.card.item_at(0)
+        if not item:
+            self.show_toast("Hover a pin first to copy its suggestion")
+            return
+        QApplication.clipboard().setText(item["label"]["raw"])
+        self.show_toast(f"Copied '{item['label']['raw']}' to clipboard")
+
+    def _launch_pcbnew(self) -> None:
+        import subprocess
+        if not self.current_path:
+            return
+        pcb = self.current_path.with_suffix(".kicad_pcb")
+        if pcb.exists():
+            subprocess.Popen(["pcbnew", str(pcb)], start_new_session=True)
+            self.show_toast(f"Opened {pcb.name} in PCB Editor")
+        else:
+            self.show_toast(f"No matching {pcb.name} found")
 
     def _set_status(self, text: str, bg: str, fg: str) -> None:
         self._status_pill.setText(text)

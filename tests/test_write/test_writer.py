@@ -48,6 +48,22 @@ def test_apply_and_undo_synthetic(tmp_path):
     assert work.read_bytes() == orig_bytes
 
 
+def test_apply_connector_and_lint_cli(tmp_path):
+    from click.testing import CliRunner
+    from pinpointer.cli import main
+
+    work = tmp_path / "sample.kicad_sch"
+    shutil.copy2(ROOT / "demo" / "sample_esp32_audio.kicad_sch", work)
+    res = apply_suggestion(work, "U1", "IO25", "connector:header_breakout")
+    assert res.applied
+    assert _kicad_netlist_ok(work, tmp_path)
+
+    runner = CliRunner()
+    out = runner.invoke(main, ["lint", str(work), "--json-out"])
+    assert out.exit_code == 0
+    assert "flags" in out.output
+
+
 def test_apply_10_real_schematics(tmp_path):
     anchors = AnchorRegistry(ROOT / "configs" / "anchors.yaml")
     candidates = sorted(glob.glob(str(ROOT / "demo" / "*.kicad_sch"))) + sorted(

@@ -205,16 +205,24 @@ def apply_suggestion(
 
     supported = {
         "resistor", "capacitor", "inductor", "ferrite",
-        "led", "diode", "tvs_esd", "switch", "crystal", "transistor",
+        "led", "diode", "tvs_esd", "switch", "crystal", "transistor", "connector",
     }
+    installed_ic = None
     if family not in supported:
-        return ApplyResult(
-            applied=False,
-            new_refs=[],
-            backup_path=None,
-            diff_text="",
-            message=f"Auto-placement supports passives/diodes/switches/transistors/crystals; copy {family} manually.",
-        )
+        # Check if part_or_family exists in user's installed KiCad symbol libraries
+        for sym_file in sorted(KICAD_SYM_DIR.glob("*.kicad_sym")):
+            needle = f'(symbol "{family}"'
+            if needle in sym_file.read_text(encoding="utf-8", errors="ignore"):
+                installed_ic = (sym_file.stem, family, sym_file)
+                break
+        if not installed_ic:
+            return ApplyResult(
+                applied=False,
+                new_refs=[],
+                backup_path=None,
+                diff_text="",
+                message=f"'{family}' not in installed KiCad libraries; copy name manually.",
+            )
 
     # Locate target chip & pin
     target_part = next((p for p in design.parts if p.ref == chip_ref), None)
@@ -266,12 +274,17 @@ def apply_suggestion(
         "switch": ("Switch", "SW_Push", "SW"),
         "crystal": ("Device", "Crystal", "Y"),
         "transistor": ("Device", "Q_NPN", "Q"),
+        "connector": ("Connector_Generic", "Conn_01x02", "J"),
     }
-    lib_prefix, sym_name, ref_prefix = lib_map[family]
+    if installed_ic:
+        lib_prefix, sym_name, sym_path = installed_ic
+        ref_prefix = "U"
+        needed_libs = [(lib_prefix, sym_name, sym_path)]
+    else:
+        lib_prefix, sym_name, ref_prefix = lib_map[family]
+        needed_libs = [(lib_prefix, sym_name, KICAD_SYM_DIR / f"{lib_prefix}.kicad_sym")]
     new_ref = _next_free_ref(design_path.parent, ref_prefix)
     new_refs = [new_ref]
-
-    needed_libs = [(lib_prefix, sym_name, KICAD_SYM_DIR / f"{lib_prefix}.kicad_sym")]
     power_rail = None
     if role == "pullup":
         power_rail = "+3V3"
@@ -305,7 +318,36 @@ def apply_suggestion(
     snippets = []
     u_sym = str(uuid.uuid4())
 
-    if family == "transistor":
+    if installed_ic:
+        snippets.append(
+            f'  (symbol (lib_id "{lib_prefix}:{sym_name}") (at {comp_x} {comp_y} 0) (unit 1)\n'
+            f'    (in_bom yes) (on_board yes) (dnp no)\n'
+            f'    (uuid "{u_sym}")\n'
+            f'    (property "Reference" "{new_ref}" (at {comp_x} {comp_y - 5.08} 0) (effects (font (size 1.27 1.27))))\n'
+            f'    (property "Value" "{sym_name}" (at {comp_x} {comp_y + 5.08} 0) (effects (font (size 1.27 1.27))))\n'
+            f'    (property "Footprint" "" (at {comp_x} {comp_y} 0) (effects (font (size 1.27 1.27)) hide))\n'
+            f'  )'
+        )
+    elif family == "connector":
+        # Conn_01x02 has Pin 1 at (comp_x - 5.08, comp_y), Pin 2 at (comp_x - 5.08, comp_y + 2.54)
+        p1_x, p1_y = comp_x - 5.08, comp_y
+        snippets.append(
+            f'  (symbol (lib_id "{lib_prefix}:{sym_name}") (at {comp_x} {comp_y} 0) (unit 1)\n'
+            f'    (in_bom yes) (on_board yes) (dnp no)\n'
+            f'    (uuid "{u_sym}")\n'
+            f'    (property "Reference" "{new_ref}" (at {comp_x} {comp_y - 3.81} 0) (effects (font (size 1.27 1.27))))\n'
+            f'    (property "Value" "Conn_01x02" (at {comp_x} {comp_y + 5.08} 0) (effects (font (size 1.27 1.27))))\n'
+            f'    (property "Footprint" "" (at {comp_x} {comp_y} 0) (effects (font (size 1.27 1.27)) hide))\n'
+            f'    (pin "1" (uuid "{uuid.uuid4()}"))\n'
+            f'    (pin "2" (uuid "{uuid.uuid4()}"))\n'
+            f'  )'
+        )
+        if abs(py - p1_y) > 0.01:
+            snippets.append(f'  (wire (pts (xy {px} {py}) (xy {p1_x} {py})) (uuid "{uuid.uuid4()}"))')
+            snippets.append(f'  (wire (pts (xy {p1_x} {py}) (xy {p1_x} {p1_y})) (uuid "{uuid.uuid4()}"))')
+        else:
+            snippets.append(f'  (wire (pts (xy {px} {py}) (xy {p1_x} {p1_y})) (uuid "{uuid.uuid4()}"))')
+    elif family == "transistor":
         # Device:Q_NPN has B=(-5.08, 0), C=(2.54, 5.08), E=(2.54, -5.08) in lib space (y-up)
         # In schematic y-down (rot=0): B=(comp_x - 5.08, comp_y), C=(comp_x + 2.54, comp_y - 5.08), E=(comp_x + 2.54, comp_y + 5.08)
         b_x, b_y = comp_x - 5.08, comp_y
