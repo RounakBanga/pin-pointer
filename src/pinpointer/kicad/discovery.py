@@ -24,6 +24,15 @@ def launch_in_kicad(sch_path: Path) -> bool:
         return False
 
 
+def kicad_running() -> bool:
+    """True if a KiCad / Eeschema process is currently running."""
+    for proc in psutil.process_iter(["name"]):
+        pname = (proc.info.get("name") or "").lower()
+        if pname in ("kicad", "eeschema") or pname.startswith("kicad"):
+            return True
+    return False
+
+
 def _discover_from_kicad_mru() -> Path | None:
     """Read KiCad 10 MRU schematic/project paths from kicad_common.json."""
     cfg = Path.home() / ".config" / "kicad" / "10.0" / "kicad_common.json"
@@ -70,7 +79,8 @@ def discover_active_schematic(search_roots: Iterable[Path] | None = None) -> Pat
 
     # 1. Lock files (~*.kicad_sch.lck)
     for root in roots:
-        for lck in root.rglob("~*.kicad_sch.lck"):
+        # Depth-limited (root + one level): an unbounded rglob over cwd/home froze the UI.
+        for lck in [*root.glob("~*.kicad_sch.lck"), *root.glob("*/~*.kicad_sch.lck")]:
             target_name = lck.name[1:-4]  # strip leading ~ and trailing .lck
             cand = lck.parent / target_name
             if cand.exists():

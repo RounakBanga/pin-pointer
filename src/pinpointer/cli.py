@@ -20,15 +20,19 @@ def main():
 @main.command()
 @click.argument("schematic", type=click.Path(exists=True), required=False)
 @click.option("--frameless", is_flag=True, help="Borderless window.")
-@click.option("--always-on-top/--no-always-on-top", default=False, help="Keep window above other windows.")
-@click.option("--compact", is_flag=True, help="Start in compact rail mode.")
-def app(schematic: str | None, frameless: bool, always_on_top: bool, compact: bool):
-    """Launch the Pin-Pointer Schematic Editor (KiCad-compatible .kicad_sch + AI)."""
+@click.option("--always-on-top/--no-always-on-top", default=False,
+              help="Keep Pin-Pointer above KiCad (off by default: it would cover KiCad's dialogs).")
+@click.option("--compact/--full", default=True, help="Slim 360px side rail (default) or full hotspot canvas.")
+@click.option("--launch-kicad/--no-launch-kicad", default=True, help="Open the schematic in real KiCad if it isn't running.")
+@click.option("--live/--no-live", default=True, help="Live hover suggestions over real KiCad's canvas.")
+def app(schematic: str | None, frameless: bool, always_on_top: bool, compact: bool, launch_kicad: bool, live: bool):
+    """Launch the Pin-Pointer companion overlay layer on top of KiCad."""
     from .desktop.main_window import launch_desktop_app
 
     sch_path = Path(schematic).resolve() if schematic else None
     raise SystemExit(
-        launch_desktop_app(sch_path, frameless=frameless, always_on_top=always_on_top, compact=compact)
+        launch_desktop_app(sch_path, frameless=frameless, always_on_top=always_on_top, compact=compact,
+                           launch_kicad=launch_kicad, live=live)
     )
 
 
