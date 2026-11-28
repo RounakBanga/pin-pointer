@@ -1,0 +1,9 @@
+{
+  "dataset": "bshada/open-schematics",
+  "date": "2026-11-28T06:07:43.056455+00:00",
+  "shards_processed": 939,
+  "files_written": 27855,
+  "files_skipped": 47898,
+  "errors": 0,
+  "total_designs": 27996
+}

@@ -1,0 +1,22 @@
+# Default footprints & modal values for write-back (§9)
+footprints:
+  resistor: "Resistor_SMD:R_0603_1608Metric"
+  capacitor: "Capacitor_SMD:C_0603_1608Metric"
+  led: "LED_SMD:LED_0603_1608Metric"
+  diode: "Diode_SMD:D_SOD-123"
+  tvs_esd: "Diode_SMD:D_SOD-123"
+
+modal_values:
+  "resistor:pullup:4.7k-10k": "10k"
+  "resistor:pullup:1k-4.7k": "4.7k"
+  "resistor:pullup:10k-100k": "47k"
+  "resistor:pulldown:4.7k-10k": "10k"
+  "resistor:pulldown:10k-100k": "10k"
+  "resistor:series:<100": "27"
+  "resistor:series:100-1k": "330"
+  "capacitor:bypass_to_gnd:100nF-1µF": "100nF"
+  "capacitor:bypass_to_gnd:1µF-10µF": "1uF"
+  "capacitor:bypass_to_gnd:10µF-100µF": "22uF"
+  "capacitor:crystal_load:<100pF": "22pF"
+  "led:indicator": "LED"
+  "diode:esd_protection": "1N4148"

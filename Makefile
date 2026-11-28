@@ -1,4 +1,4 @@
-.PHONY: test ingest build train serve demo
+.PHONY: test ingest build train app serve demo
 
 test:
 	pytest -v
@@ -12,8 +12,11 @@ build:
 train:
 	python3 scripts/train_models.py
 
+app:
+	pinpointer app demo/esp32_wroom_32_67c7c4b729df48c2.kicad_sch
+
 serve:
-	pinpointer serve demo/sample.kicad_sch
+	pinpointer serve demo/sample_esp32_audio.kicad_sch
 
 lint:
 	ruff check src tests

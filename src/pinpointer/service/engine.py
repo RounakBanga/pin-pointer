@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import yaml
 
 from ..examples.hide_events import extract_design_attachments
 from ..features.builder import build_feature_vector
@@ -132,6 +133,53 @@ class PinPointerEngine:
         self.embedder: HintEmbedder | None = None
         self.models_loaded = False
         self._hint_cache: dict[str, np.ndarray | None] = {}
+        self._filters = self._load_filters()
+
+    def _load_filters(self) -> dict[str, Any]:
+        fpath = self.root_dir / "configs" / "suggest_filters.yaml"
+        if fpath.exists():
+            with open(fpath) as f:
+                return yaml.safe_load(f) or {}
+        return {}
+
+    def _filter_and_diversify(
+        self,
+        candidates: list[dict[str, Any]],
+        pin_functions: list[str],
+    ) -> list[dict[str, Any]]:
+        """Suppress low-information labels on general pins and enforce top-3 role diversity."""
+        suppress = set(self._filters.get("suppress_labels", []))
+        conn_funcs = set(self._filters.get("connector_friendly_functions", []))
+        max_per_fr = int(self._filters.get("max_per_family_role", 1))
+        allow_conn = bool(set(pin_functions) & conn_funcs)
+
+        cleaned = []
+        for c in candidates:
+            lbl = c.get("label", "")
+            if lbl in suppress:
+                if lbl.startswith("connector:") and allow_conn:
+                    pass
+                else:
+                    continue
+            cleaned.append(c)
+
+        # Fallback if filtering removed everything
+        pool = cleaned if cleaned else candidates
+
+        # Diversity: limit candidates sharing (family, role)
+        diverse: list[dict[str, Any]] = []
+        counts_fr: dict[tuple[str, str], int] = defaultdict(int)
+        overflow: list[dict[str, Any]] = []
+        for c in pool:
+            parts = c.get("label", "").split(":")
+            fr = (parts[0], parts[1] if len(parts) > 1 else "")
+            if counts_fr[fr] < max_per_fr:
+                diverse.append(c)
+                counts_fr[fr] += 1
+            else:
+                overflow.append(c)
+
+        return diverse + overflow
 
     def load_models(self) -> None:
         """Load Stage 1, Stage 2, and HintEmbedder from models/."""
@@ -207,6 +255,8 @@ class PinPointerEngine:
                 for cand in filtered
             ])
             filtered = self.stage2.rerank(filtered, X)
+
+        filtered = self._filter_and_diversify(filtered, pin_funcs)
 
         abstain = len(filtered) == 0
         top3 = []

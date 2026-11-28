@@ -1,0 +1,23 @@
+# Suggestion quality filters & diversity settings (§10)
+
+# Low-information labels suppressed on general GPIO/signal pins
+suppress_labels:
+  - "other:other"
+  - "connector:header_breakout"
+  - "resistor:series:unknown"
+  - "capacitor:bypass_to_gnd:unknown"
+
+# Pin function classes where connectors ARE genuinely expected
+connector_friendly_functions:
+  - "usb_dp"
+  - "usb_dm"
+  - "swd_io"
+  - "swd_clk"
+  - "uart_tx"
+  - "uart_rx"
+  - "boot_select"
+  - "power_out"
+  - "ground"
+
+# Diversity: max candidates sharing the same (family, role) in top-3
+max_per_family_role: 1

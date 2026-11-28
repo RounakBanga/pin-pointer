@@ -1,0 +1,93 @@
+"""Write-back verification tests (§9):
+- Backup creation & byte-identical undo
+- kicad-cli sch export netlist before/after
+- Round-trip on synthetic demo + 10 real schematics
+"""
+import glob
+import shutil
+import subprocess
+from pathlib import Path
+
+from pinpointer.kicad.writer import apply_suggestion, restore_backup
+from pinpointer.normalize.anchors import AnchorRegistry
+from pinpointer.parse import parse_schematic
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _kicad_netlist_ok(sch_path: Path, tmp_dir: Path) -> bool:
+    out = tmp_dir / f"{sch_path.stem}.net"
+    res = subprocess.run(
+        ["kicad-cli", "sch", "export", "netlist", "--format", "kicadsexpr", "-o", str(out), str(sch_path)],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    return res.returncode == 0 and out.exists()
+
+
+def test_apply_and_undo_synthetic(tmp_path):
+    src = ROOT / "demo" / "sample_esp32_audio.kicad_sch"
+    work = tmp_path / "sample.kicad_sch"
+    shutil.copy2(src, work)
+    orig_bytes = work.read_bytes()
+
+    assert _kicad_netlist_ok(work, tmp_path)
+
+    res = apply_suggestion(work, "U1", "EN", "resistor:pullup:4.7k-10k")
+    assert res.applied
+    assert res.backup_path and Path(res.backup_path).exists()
+    assert len(res.new_refs) >= 1
+    assert _kicad_netlist_ok(work, tmp_path)
+
+    parsed = parse_schematic(work.read_text(), file_name=work.name)
+    assert not parsed.parse_errors
+    assert any(p.ref == res.new_refs[0] for p in parsed.parts)
+
+    restore_backup(work, Path(res.backup_path))
+    assert work.read_bytes() == orig_bytes
+
+
+def test_apply_10_real_schematics(tmp_path):
+    anchors = AnchorRegistry(ROOT / "configs" / "anchors.yaml")
+    candidates = sorted(glob.glob(str(ROOT / "demo" / "*.kicad_sch"))) + sorted(
+        glob.glob(str(ROOT / "data" / "raw" / "*.kicad_sch"))
+    )[:60]
+
+    tested = 0
+    for f in candidates:
+        if tested >= 10:
+            break
+        p = Path(f)
+        if "sample_" in p.name:
+            continue
+        text = p.read_text(errors="replace")
+        design = parse_schematic(text, file_name=p.name)
+        if design.parse_errors:
+            continue
+
+        # Find an anchor chip with at least one pin
+        anchor_part = next(
+            (pt for pt in design.parts if not pt.is_power and anchors.resolve_chip(pt.lib_id, pt.value, pt.ref)),
+            None,
+        )
+        if not anchor_part:
+            continue
+        pin = next((pn for pn in design.pins if pn.part_id == anchor_part.part_id), None)
+        if not pin:
+            continue
+
+        work = tmp_path / f"real_{tested}.kicad_sch"
+        work.write_text(text, encoding="utf-8")
+        if not _kicad_netlist_ok(work, tmp_path):
+            continue
+
+        orig_bytes = work.read_bytes()
+        res = apply_suggestion(work, anchor_part.ref, pin.name or pin.number, "capacitor:bypass_to_gnd:100nF-1µF")
+        assert res.applied
+        assert _kicad_netlist_ok(work, tmp_path), f"kicad-cli failed after write on {p.name}"
+        restore_backup(work, Path(res.backup_path))
+        assert work.read_bytes() == orig_bytes
+        tested += 1
+
+    assert tested >= 10

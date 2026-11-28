@@ -2,19 +2,15 @@
 
 > Updated: 2026-11-28 · Branch: `kicad-app` · KiCad CLI: `10.0.8` · Session: `wayland` · Python: `3.14.4`
 
-## Completed (Baseline + P0)
-- **Data & Models (from initial build):** 27,996 schematics ingested (`bshada/open-schematics`), 27,993 parsed, Gate G0 passed (`AMS1117`: 820, `RP2040`: 613, `ESP32-WROOM-32`: 431, `STM32F103`: 267, `ATmega328P`: 251). Stage 1 + Stage 2 + HintEmbedder trained.
-- **P0 Audit:** `pytest` 8/8 passing; `kicad-cli 10.0.8`; `XDG_SESSION_TYPE=wayland`; `docs/design/mockup.jpg` saved; `git` initialized on `kicad-app`.
+## Completed (All Gates G1, G2, G3 Passed)
+- **P0:** Audit complete, `docs/design/mockup.jpg` saved, `git` branch `kicad-app` created.
+- **P1 (Gate G1):** Native PySide6 desktop app (`pinpointer app`) with `#F7F3E8` 20px grid paper, recoloured & tightly-cropped KiCad SVG, 1:1 mm pin hotspots, 3-row floating card, translucent ghost preview, hollow maroon omission rings, and `QFileSystemWatcher` sync. Verified visually in `docs/screens/*.png` and numerically across 20 sheets (`test_svg_hotspots.py`).
+- **P2:** KiCad 10 spikes E1–E6 documented in `docs/KICAD_SPIKES.md`. Primary apply mode: `file`.
+- **P3:** Quality filters (`configs/suggest_filters.yaml`) + role diversity + frozen test-set evaluation (`42,905` events) in `docs/RESULTS.md`.
+- **P4 (Gate G2):** Safe `.kicad_sch` write-back (`src/pinpointer/kicad/writer.py`) with `.pinpointer.bak.<ts>` backups, atomic writes, collision checks, `kicad-cli` netlist verification on synthetic + 10 real schematics, and byte-identical `Ctrl+Z` undo.
+- **P5–P6 (Gate G3):** Active schematic discovery (`src/pinpointer/kicad/discovery.py`), `README.md` quickstart, `Makefile` (`make app`), `pytest` **11/11 passing**.
 
-## Current Phase
-- **P1: Native PySide6 Desktop UI** — installing PySide6, refactoring inference engine into `pinpointer.service.engine` (shared in-process by Qt and FastAPI), implementing SVG export/recolour/crop + `QGraphicsView` canvas + floating 3-row card + ghost preview + omission markers.
-
-## Next
-- Complete P1 and pass **Gate G1** (visual verification checklist + ≥20-sheet hotspot accuracy test + hover latency ≤ 100 ms).
-- Run P2 KiCad spikes E1–E6 (`docs/KICAD_SPIKES.md`).
-- Run P3 suggestion quality pass + eval sanity (`docs/RESULTS.md`).
-- Run P4 write-back (`src/pinpointer/kicad/writer.py`) + undo + `kicad-cli` verification (**Gate G2**).
-- Run P5–P6 KiCad hooks + polish (**Gate G3**).
-
-## Blockers
-- None.
+## Resume / Launch Command
+```bash
+pinpointer app demo/esp32_wroom_32_67c7c4b729df48c2.kicad_sch
+```

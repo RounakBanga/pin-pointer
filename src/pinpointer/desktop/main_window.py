@@ -25,6 +25,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..kicad.discovery import discover_active_schematic, is_open_in_kicad
+from ..kicad.writer import apply_suggestion, restore_backup
 from ..normalize.anchors import AnchorRegistry
 from ..omission.detector import detect_omissions
 from ..parse import ParsedDesign, parse_schematic
@@ -82,7 +84,7 @@ class PinPointerWindow(QMainWindow):
         self._pinned_pin: tuple[str, dict[str, Any]] | None = None
         self._active_hover: tuple[str, dict[str, Any]] | None = None
         self._undo_stack: list[tuple[Path, str]] = []  # (path, backup_path)
-        self._apply_callback = None  # wired in P4 to kicad.writer
+        self._apply_callback = self._apply_suggestion_to_file
 
         self._watcher = QFileSystemWatcher(self)
         self._watcher.fileChanged.connect(self._on_file_changed)
@@ -107,6 +109,10 @@ class PinPointerWindow(QMainWindow):
 
         if schematic_path and Path(schematic_path).exists():
             QTimer.singleShot(20, lambda: self.load_file(Path(schematic_path)))
+        else:
+            discovered = discover_active_schematic([self.root_dir / "demo", Path.cwd()])
+            if discovered:
+                QTimer.singleShot(20, lambda p=discovered: self.load_file(p))
 
     def _load_bundled_fonts(self) -> None:
         fonts_dir = Path(__file__).parent / "assets" / "fonts"
@@ -356,13 +362,35 @@ class PinPointerWindow(QMainWindow):
         if item:
             self._on_card_row_clicked(item)
 
+    def _apply_suggestion_to_file(
+        self,
+        target_path: Path,
+        chip_ref: str,
+        pin_info: dict[str, Any],
+        item: dict[str, Any],
+    ) -> None:
+        label = item["label"]["raw"]
+        try:
+            res = apply_suggestion(target_path, chip_ref, pin_info["pin_key"], label, mode="file")
+            if not res.applied:
+                self.show_toast(res.message)
+                return
+            if res.backup_path:
+                self._undo_stack.append((target_path, res.backup_path))
+            self.dismiss_card()
+            self.load_file(target_path, preserve_view=True)
+            kicad_note = " · File → Revert in KiCad to reload" if is_open_in_kicad(target_path) else ""
+            self.show_toast(f"{res.message} · Ctrl+Z to undo{kicad_note}")
+        except Exception as e:
+            self.show_toast(f"Apply failed: {e}")
+
     def _undo_last(self) -> None:
         if not self._undo_stack:
             self.show_toast("Nothing to undo")
             return
         target_path, backup_path = self._undo_stack.pop()
         if Path(backup_path).exists():
-            target_path.write_text(Path(backup_path).read_text(encoding="utf-8"), encoding="utf-8")
+            restore_backup(target_path, Path(backup_path))
             self.load_file(target_path, preserve_view=True)
             self.show_toast(f"Undid last change to {target_path.name}")
 
