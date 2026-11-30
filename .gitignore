@@ -36,6 +36,14 @@ venv/
 .DS_Store
 Thumbs.db
 
-# KiCad exports (regenerated)
+# KiCad exports & lock files (regenerated)
 viewer/static/exports/
 *.pinpointer.bak.*
+*.lck
+
+# Local scratch & presentation exports
+*-chat.md
+PIN-POINTER_AGENT_PLAN.md
+PIN-POINTER_KICAD_APP_PROMPT.md
+overleaf_deck/
+overleaf_deck.zip

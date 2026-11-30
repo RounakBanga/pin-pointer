@@ -36,6 +36,53 @@ class ApplyResult:
     backup_path: str | None
     diff_text: str
     message: str
+    clipboard_text: str | None = None  # complete KiCad paste payload (mode="clipboard")
+
+
+_FORBIDDEN_CLIPBOARD_TOKENS = (
+    "kicad_sch", "version", "generator", "generator_version", "paper", "page", "title_block", "bus_alias",
+)
+
+
+def validate_clipboard_payload(text: str) -> tuple[bool, str]:
+    """Check a payload against what KiCad's Paste accepts (SCH_IO_KICAD_SEXPR::LoadContent, copyable-only).
+
+    Anything KiCad can't parse is pasted as one giant Text object, so we refuse to copy it at all.
+    """
+    body = (text or "").strip()
+    if not body:
+        return False, "empty"
+    if not (body.startswith("(lib_symbols") or body.startswith("(symbol")):
+        return False, "must start with (lib_symbols or (symbol (bare forms, no file header)"
+    depth, in_str, esc, bad = 0, False, False, None
+    for i, ch in enumerate(body):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "(":
+            depth += 1
+            m = re.match(r"\(\s*([A-Za-z_]+)", body[i:])
+            if m and depth == 1 and m.group(1) in _FORBIDDEN_CLIPBOARD_TOKENS:
+                bad = m.group(1)
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                return False, "unbalanced parentheses"
+        if bad:
+            return False, f"({bad} ...) is not allowed in a KiCad paste"
+    if in_str or depth != 0:
+        return False, "unbalanced parentheses"
+    for m in re.finditer(r'\(lib_id "([^"]+)"\)', body):
+        if f'(symbol "{m.group(1)}"' not in body:
+            return False, f"library symbol {m.group(1)} is not embedded"
+    return True, ""
 
 
 def _snap_grid(val: float, grid: float = 1.27) -> float:
@@ -139,6 +186,35 @@ def _check_collision(design, x: float, y: float, min_part_dist: float = 7.62, mi
         if abs(pt.x - x) < min_part_dist and abs(pt.y - y) < min_part_dist:
             return True
     return False
+
+
+def list_backups(design_path: Path) -> list[Path]:
+    """Pin-Pointer backups of *design_path* that are still undoable, newest first."""
+    design_path = Path(design_path)
+    baks = design_path.parent.glob(f"{design_path.name}.pinpointer.bak.*")
+    return sorted((b for b in baks if not b.name.endswith(".undone")), reverse=True)
+
+
+def undo_latest(design_path: Path) -> Path | None:
+    """Restore the newest backup (the state before Pin-Pointer's last write).
+
+    Works across restarts because it reads the backups on disk. The used backup is set aside
+    (``.undone``) so the next call steps back one more change.
+    """
+    design_path = Path(design_path)
+    baks = list_backups(design_path)
+    if not baks:
+        return None
+    bak = baks[0]
+    restore_backup(design_path, bak)
+    mark_backup_used(bak)
+    return bak
+
+
+def mark_backup_used(backup_path: Path) -> None:
+    backup_path = Path(backup_path)
+    if backup_path.exists():
+        backup_path.rename(backup_path.with_name(backup_path.name + ".undone"))
 
 
 def _create_backup(design_path: Path) -> Path:
@@ -474,6 +550,24 @@ def apply_suggestion(
         )
     )
 
+    if mode == "clipboard":
+        # KiCad's Paste parses the clipboard in "copyable only" mode: bare forms, exactly what KiCad's
+        # own Copy writes: (lib_symbols ...) then the items. A (kicad_sch ...) wrapper or (paper ...) is a
+        # parse error and KiCad then pastes the whole text as a Text object.
+        doc = _ensure_lib_symbols("(lib_symbols)\n", needed_libs) + "\n".join(snippets) + "\n"
+        ok, why = validate_clipboard_payload(doc)
+        return ApplyResult(
+            applied=False,
+            new_refs=new_refs,
+            backup_path=None,
+            diff_text=diff,
+            message=(
+                f"{new_ref} ({val}) ready to paste at {chip_ref}.{pin}" if ok
+                else f"Can't build a valid KiCad paste for {label}: {why}"
+            ),
+            clipboard_text=doc if ok else None,
+        )
+
     if dry_run or mode != "file":
         return ApplyResult(
             applied=False,
@@ -495,7 +589,7 @@ def apply_suggestion(
 
 
 def build_kicad_clipboard_snippet(label: str) -> str:
-    """Build a KiCad 10 S-expression fragment for pasting into Eeschema (Ctrl+V)."""
+    """Build a bare-forms KiCad clipboard payload for one part (no position/wires), pasteable with Ctrl+V."""
     parts_lbl = label.split(":")
     family = parts_lbl[0]
     cfg = _load_footprints_cfg()
@@ -534,14 +628,15 @@ def build_kicad_clipboard_snippet(label: str) -> str:
                 lib_prefix, sym_name, ref_tpl = sym_file.stem, family, "U?"
                 break
 
-    return (
-        "(kicad_sch (version 20231120) (generator \"pinpointer\")\n"
-        f'  (symbol (lib_id "{lib_prefix}:{sym_name}") (at 0 0 0) (unit 1)\n'
-        "    (in_bom yes) (on_board yes) (dnp no)\n"
-        f'    (uuid "{uuid.uuid4()}")\n'
-        f'    (property "Reference" "{ref_tpl}" (at 2.54 -1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
-        f'    (property "Value" "{val}" (at 2.54 1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
-        f'    (property "Footprint" "{fp}" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))\n'
-        "  )\n"
-        ")"
+    symbol = (
+        f'(symbol (lib_id "{lib_prefix}:{sym_name}") (at 0 0 0) (unit 1)\n'
+        "  (in_bom yes) (on_board yes) (dnp no)\n"
+        f'  (uuid "{uuid.uuid4()}")\n'
+        f'  (property "Reference" "{ref_tpl}" (at 2.54 -1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
+        f'  (property "Value" "{val}" (at 2.54 1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n'
+        f'  (property "Footprint" "{fp}" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))\n'
+        ")\n"
     )
+    lib_file = KICAD_SYM_DIR / f"{lib_prefix}.kicad_sym"
+    # bare forms (lib_symbols + symbol), like KiCad's own Copy: no (kicad_sch ...) wrapper
+    return _ensure_lib_symbols("(lib_symbols)\n", [(lib_prefix, sym_name, lib_file)]) + symbol

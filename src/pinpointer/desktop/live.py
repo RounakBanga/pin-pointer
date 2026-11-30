@@ -25,6 +25,7 @@ from ..kicad.live_sync import (
     find_kicad_window,
     nearest_pin,
     register_canvas,
+    request_kicad_revert,
 )
 
 logger = logging.getLogger(__name__)
@@ -81,10 +82,11 @@ def _qimage_to_gray(img: QImage) -> np.ndarray:
 
 
 def paste_into_kicad(wid: int) -> bool:
-    """Send Ctrl+V to KiCad so the copied part attaches to the cursor.
+    """Press Ctrl+V for KiCad, but only when KiCad's own window has keyboard focus.
 
-    XWayland refuses ``xdotool windowactivate`` (_NET_WM_DESKTOP errors), and our popup card never
-    takes keyboard focus, so KiCad still has it: just press the keys, but only if KiCad is focused.
+    Our popup card never takes focus, so when you hover KiCad's canvas and click the card, KiCad
+    (and its canvas) still has it. If anything else is focused we do nothing, so the keystroke can
+    never land in another application.
     """
     try:
         focus = subprocess.run(["xdotool", "getwindowfocus"], capture_output=True, text=True, timeout=2).stdout.strip()
@@ -92,12 +94,29 @@ def paste_into_kicad(wid: int) -> bool:
             return False
         pid_f = subprocess.run(["xdotool", "getwindowpid", focus], capture_output=True, text=True, timeout=2).stdout.strip()
         pid_k = subprocess.run(["xdotool", "getwindowpid", str(wid)], capture_output=True, text=True, timeout=2).stdout.strip()
-        if not pid_f or pid_f != pid_k:
+        if focus != str(wid) and (not pid_f or pid_f != pid_k):
             return False
         subprocess.run(["xdotool", "key", "--clearmodifiers", "ctrl+v"], timeout=2, check=True)
         return True
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+class RevertThread(QThread):
+    """Asks KiCad to reload the file we just wrote (accessibility call; off the GUI thread)."""
+
+    done = Signal(str)
+
+    def __init__(self, path, parent=None):
+        super().__init__(parent)
+        self.path = path
+
+    def run(self):
+        try:
+            self.done.emit(request_kicad_revert(self.path))
+        except Exception:
+            logger.debug("revert request failed", exc_info=True)
+            self.done.emit("fail")
 
 
 class StatusBadge(QLabel):

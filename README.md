@@ -5,7 +5,7 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![KiCad 10](https://img.shields.io/badge/KiCad-10.0.8-2B5C8A)
 ![PySide6](https://img.shields.io/badge/UI-PySide6-41CD52)
-![Tests](https://img.shields.io/badge/tests-12%20passed-246A3B)
+![Tests](https://img.shields.io/badge/tests-48%20passed-246A3B)
 
 ---
 
@@ -19,10 +19,12 @@
 
 ## Key Features
 
-- **KiCad 10 Native Companion UI (`pinpointer app`):** Built with PySide6 using KiCad's open-source light-mode icons, Properties / Schematic Hierarchy / Selection Filter dock, dot-grid sheet canvas, and `QFileSystemWatcher` live sync.
+- **Live ML Hover Overlay over Real KiCad (`pinpointer app`):** Runs alongside real KiCad 10 (`eeschema`). Registers KiCad's live canvas against a `kicad-cli` SVG render to map pointer coordinates to schematic millimetres, hit-tests anchor-chip pins across pan/zoom, and pops a non-focus-stealing 3-row suggestion card directly over the pin.
 - **Inline 3-Row Autocomplete & Ghost Preview:** Hovering any anchor pin displays the top-3 ranked attachments with `seen in X%` statistics and datasheet notes; hovering a row renders a translucent ghost preview at the pin.
-- **Safe `.kicad_sch` Write-Back & Undo:** Clicking a suggestion (or pressing `1` / `2` / `3`) embeds missing KiCad library symbols, avoids collisions, creates a timestamped `.pinpointer.bak.<ts>` backup, writes atomically, and supports byte-identical `Ctrl+Z` undo. Supports resistors, capacitors, inductors, LEDs, diodes, switches, crystals, and NPN transistors.
-- **Omission Detection:** Flags missing expected components (e.g., ESP32 `EN` missing `10 kΩ` pull-up) directly on pins with subtle hollow maroon markers.
+- **Two Apply Modes (`paste` & `file`) + Persistent Undo:**
+  - `paste` (default): Builds a validated bare-forms KiCad S-expression clipboard snippet and sends `Ctrl+V` into KiCad so the component attaches directly to KiCad's cursor with native KiCad undo and zero file prompts.
+  - `file`: Embeds missing KiCad library symbols, avoids collisions, creates a timestamped `.pinpointer.bak.<ts>` backup, writes `.kicad_sch` atomically, triggers KiCad's `File -> Revert` via AT-SPI (blocking if KiCad has unsaved edits), and supports byte-identical `Ctrl+Z` undo. Supports resistors, capacitors, inductors, LEDs, diodes, switches, crystals, transistors, connectors, and installed IC symbols.
+- **Omission Detection:** Flags missing expected components (e.g., ESP32 `EN` missing `10 kΩ` pull-up) on pins with subtle hollow maroon markers.
 - **Two-Stage ML + Datasheet Rules:**
   - **Stage 1:** Design-level co-occurrence counts with 4-level backoff (`chip+pin` → `chip+function` → `family+function` → `function`).
   - **Stage 2:** LightGBM `lambdarank` reranker combining pin functions, Stage 1 stats, local/board context, and `all-MiniLM-L6-v2` hint embeddings.
@@ -44,11 +46,16 @@ python3 scripts/build_dataset.py            # Parse (100.0% rate), dedup, repo-g
 python3 scripts/train_models.py             # Train Stage 1, HintEmbedder, and Stage 2 LightGBM
 ```
 
-### 3. Launch the Companion App
+### 3. Launch the Live Overlay over KiCad
 ```bash
 pinpointer app demo/esp32_wroom_32_67c7c4b729df48c2.kicad_sch
 # or: make app
+
+# Optional flags:
+pinpointer app --apply-mode file    # Write .kicad_sch directly and trigger KiCad Revert
+pinpointer app --rail               # Show the 360px side rail alongside KiCad
 ```
+> **Linux live-hover requirements:** XWayland/X11 session, `kicad`/`eeschema` + `kicad-cli` 10.x, `xdotool`, and AT-SPI (`python3-gi`).
 
 ### 4. CLI & Tests
 ```bash
@@ -94,8 +101,8 @@ pin-pointer/
 ├── configs/              # anchors.yaml, normalize.yaml, split.yaml, stage1/2, footprints, filters
 ├── knowledge/chips/      # Datasheet rules & expected attachments (ESP32, ATmega328P, STM32F1, RP2040, AMS1117)
 ├── src/pinpointer/
-│   ├── desktop/          # PySide6 KiCad-style UI, canvas, floating card, KiCad icons & fonts
-│   ├── kicad/            # Active schematic discovery & safe .kicad_sch writer/undo
+│   ├── desktop/          # PySide6 live overlay controller, floating card, canvas, KiCad icons & fonts
+│   ├── kicad/            # Active schematic discovery, canvas registration/AT-SPI sync, safe writer/undo
 │   ├── parse/            # Pure-Python S-expression parser & connectivity resolver
 │   ├── normalize/        # SI value, package, family, and anchor pin canonicalisation
 │   ├── dedup/ & split/   # Exact + MinHash LSH deduplication and repo-group splitting
@@ -104,11 +111,11 @@ pin-pointer/
 │   ├── stage1/ & stage2/ # Statistical backoff shortlist & LightGBM LambdaRank reranker
 │   ├── rules/ & omission/# Datasheet constraint engine & omission detector
 │   ├── service/          # Shared PinPointerEngine + FastAPI service (headless/API)
-│   └── cli.py            # `pinpointer app`, `pinpointer suggest`
+│   └── cli.py            # `pinpointer app`, `pinpointer suggest`, `pinpointer lint`
 ├── scripts/              # ingest.py, build_dataset.py, train_models.py, eval_sanity.py, fuzz_kicad.py
 ├── demo/                 # Unseen test-set schematics + synthetic audio demo
 ├── docs/                 # STATUS.md, KICAD_SPIKES.md, RESULTS.md, design/, screens/
-└── tests/                # 12 unit, GUI, API, SVG hotspot, and KiCad write-back tests
+└── tests/                # 48 unit, live-sync, GUI, API, fuzz, SVG hotspot, and KiCad write-back tests
 ```
 
 ---

@@ -314,3 +314,129 @@ def _canvas_rect_atspi() -> tuple[int, int, int, int] | None:
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     return None
+
+
+# ── ask KiCad to reload a file we just changed ──────────────────────────────
+
+_REVERT_PROBE = r"""
+import sys, time
+import gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi
+
+pid, mode, fname = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+desk = Atspi.get_desktop(0)
+app = None
+for i in range(desk.get_child_count()):
+    a = desk.get_child_at_index(i)
+    try:
+        if a.get_name() == "eeschema" and a.get_process_id() == pid:
+            app = a
+            break
+    except Exception:
+        continue
+if app is None:
+    print("none"); sys.exit(0)
+
+def kids(n):
+    try:
+        return [n.get_child_at_index(j) for j in range(n.get_child_count())]
+    except Exception:
+        return []
+
+def walk(n, d=0):
+    if d > 14:
+        return
+    yield n
+    for k in kids(n):
+        yield from walk(k, d + 1)
+
+def role(n):
+    try:
+        return n.get_role_name()
+    except Exception:
+        return ""
+
+def name(n):
+    try:
+        return n.get_name() or ""
+    except Exception:
+        return ""
+
+frames = [k for k in kids(app) if role(k) == "frame"]
+dirty = any(name(f).startswith("*") for f in frames)
+if mode == "check":
+    print("dirty" if dirty else "clean"); sys.exit(0)
+
+if dirty:  # never discard the user's unsaved edits
+    print("dirty"); sys.exit(0)
+
+rev = next((n for n in walk(app) if role(n) == "menu item" and name(n).split("\t")[0].strip() == "Revert"), None)
+if rev is None:
+    print("none"); sys.exit(0)
+if not Atspi.Action.do_action(rev, 0):
+    print("fail"); sys.exit(0)
+
+# KiCad now asks "Revert '<file>' ... to last version saved?": confirm ONLY that prompt, for THIS file
+deadline = time.time() + 8
+while time.time() < deadline:
+    for top in [n for n in walk(app) if role(n) in ("alert", "dialog")]:  # dialogs can be nested anywhere
+        texts = " ".join(name(n) for n in walk(top))
+        if "Revert" in texts and fname in texts:
+            yes = next((n for n in walk(top) if role(n) == "push button" and name(n).strip().lower() == "yes"), None)
+            if yes is not None and Atspi.Action.do_action(yes, 0):
+                print("ok"); sys.exit(0)
+    time.sleep(0.1)
+print("prompt")  # reload requested but the prompt could not be confirmed: the user can click Yes
+"""
+
+
+def kicad_pid_for(path) -> int | None:
+    """PID of the eeschema process that has *path* open (from its command line)."""
+    from pathlib import Path
+
+    import psutil
+
+    target = str(Path(path).resolve())
+    for proc in psutil.process_iter(["name", "cmdline"]):
+        try:
+            pname = (proc.info.get("name") or "").lower()
+            if "eeschema" not in pname and "kicad" not in pname:
+                continue
+            for arg in proc.info.get("cmdline") or []:
+                if arg.endswith(".kicad_sch") and str(Path(arg).resolve()) == target:
+                    return proc.pid
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            continue
+    return None
+
+
+def _kicad_probe(path, mode: str, timeout: float) -> str:
+    """Run the accessibility probe in a subprocess (a libatspi crash must never kill the app)."""
+    import sys
+    from pathlib import Path
+
+    pid = kicad_pid_for(path)
+    if pid is None:
+        return "none"
+    try:
+        return subprocess.run(
+            [sys.executable, "-c", _REVERT_PROBE, str(pid), mode, Path(path).name],
+            capture_output=True, text=True, timeout=timeout,
+        ).stdout.strip() or "fail"
+    except (OSError, subprocess.SubprocessError):
+        return "fail"
+
+
+def kicad_has_unsaved(path) -> bool:
+    """True if the KiCad window that has *path* open shows unsaved changes (title starts with ``*``)."""
+    return _kicad_probe(path, "check", 8) == "dirty"
+
+
+def request_kicad_revert(path) -> str:
+    """Make KiCad reload *path* (File -> Revert) and confirm KiCad's prompt, so it feels seamless.
+
+    Returns ``ok`` (reloaded), ``dirty`` (KiCad has unsaved edits: nothing was touched),
+    ``prompt`` (reload requested, the user must click Yes), or ``none``/``fail``.
+    """
+    return _kicad_probe(path, "revert", 15)

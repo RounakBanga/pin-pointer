@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from pinpointer.desktop.main_window import PinPointerWindow
-from pinpointer.kicad.writer import build_kicad_clipboard_snippet
+from pinpointer.kicad.writer import build_kicad_clipboard_snippet, validate_clipboard_payload
 
 
 def test_kicad_clipboard_snippet_generation():
@@ -20,8 +20,9 @@ def test_kicad_clipboard_snippet_generation():
         ("AMS1117-3.3:regulator:generic", '"Regulator_Linear:AMS1117-3.3"'),
     ]:
         snip = build_kicad_clipboard_snippet(lbl)
-        assert snip.startswith("(kicad_sch ")
+        assert snip.startswith("(lib_symbols"), "KiCad paste takes bare forms, never a (kicad_sch ...) file"
         assert expected_lib in snip
+        assert validate_clipboard_payload(snip) == (True, "")
 
 
 def test_overlay_compact_rail_and_always_on_top():

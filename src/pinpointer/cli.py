@@ -25,14 +25,18 @@ def main():
 @click.option("--compact/--full", default=True, help="Slim 360px side rail (default) or full hotspot canvas.")
 @click.option("--launch-kicad/--no-launch-kicad", default=True, help="Open the schematic in real KiCad if it isn't running.")
 @click.option("--live/--no-live", default=True, help="Live hover suggestions over real KiCad's canvas.")
-def app(schematic: str | None, frameless: bool, always_on_top: bool, compact: bool, launch_kicad: bool, live: bool):
+@click.option("--rail/--no-rail", default=None, help="Show the side rail window (off by default in live mode).")
+@click.option("--apply-mode", type=click.Choice(["paste", "file"]), default="paste",
+              help="paste: attach the part to KiCad's cursor (no prompt, KiCad's own undo). "
+                   "file: write the .kicad_sch and have KiCad revert (shows KiCad's Revert prompt).")
+def app(schematic: str | None, frameless: bool, always_on_top: bool, compact: bool, launch_kicad: bool, live: bool, rail: bool | None, apply_mode: str):
     """Launch the Pin-Pointer companion overlay layer on top of KiCad."""
     from .desktop.main_window import launch_desktop_app
 
     sch_path = Path(schematic).resolve() if schematic else None
     raise SystemExit(
         launch_desktop_app(sch_path, frameless=frameless, always_on_top=always_on_top, compact=compact,
-                           launch_kicad=launch_kicad, live=live)
+                           launch_kicad=launch_kicad, live=live, rail=rail, apply_mode=apply_mode)
     )
 
 

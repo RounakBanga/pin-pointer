@@ -144,7 +144,7 @@ def test_card_lifecycle_and_click(qapp, tmp_path, monkeypatch):
 
     work = tmp_path / "sample.kicad_sch"
     shutil.copy2(DEMO, work)
-    win = mw.PinPointerWindow(schematic_path=work, live=False)
+    win = mw.PinPointerWindow(schematic_path=work, live=False, apply_mode="file")
     win.engine.load_models()
     win._on_models_loaded()
     win.show()
@@ -176,14 +176,29 @@ def test_card_lifecycle_and_click(qapp, tmp_path, monkeypatch):
     win._maybe_hide_card()
     assert not win.card.isVisible()
 
-    # click a row: part lands on the clipboard and the user is told (KiCad has the file open)
-    win._on_live_hover("U5", pin, QPoint(500, 300))
-    pasted: list[int] = []
+    # click a row while KiCad has the file open: part is written (with backup), KiCad is asked
+    # to reload it, and the user is told what to do next
+    before = work.read_bytes()
+    reloads: list[Path] = []
     monkeypatch.setattr(mw, "is_open_in_kicad", lambda p: True)
-    monkeypatch.setattr(mw, "paste_into_kicad", lambda wid: pasted.append(wid) or False)
+    monkeypatch.setattr(mw, "kicad_has_unsaved", lambda p: False)
+    monkeypatch.setattr(win, "_request_kicad_reload", lambda p: reloads.append(p))
+    win._on_live_hover("U5", pin, QPoint(500, 300))
     QTest.mouseClick(win.card.findChildren(CardRow)[0], Qt.LeftButton)
-    assert QApplication.clipboard().text().startswith("(kicad_sch")
-    assert win._ftoast.isVisible() and "Ctrl+V" in win._ftoast.text()
+    after = work.read_bytes()
+    assert after != before and b"(wire" in after, "click did not write the part into the schematic"
+    assert list(tmp_path.glob("sample.kicad_sch.pinpointer.bak.*")), "no backup was made"
+    assert reloads == [work.resolve()], reloads
+    assert win._ftoast.isVisible() and "kicad" in win._ftoast.text().lower()
+    win._on_revert_done("ok", work)
+    assert "Undo" in win._ftoast.text()
+    win._on_revert_done("prompt", work)
+    assert "Yes" in win._ftoast.text()
+    # the on-screen Undo button restores the file byte-for-byte and asks KiCad to reload again
+    assert win._ftoast_undo.isVisible()
+    QTest.mouseClick(win._ftoast_undo, Qt.LeftButton)
+    assert work.read_bytes() == before
+    assert len(reloads) == 2
     win.close()
 
 
@@ -211,3 +226,187 @@ def test_hover_before_models_loaded_shows_card_once_ready(qapp, tmp_path, monkey
     win._on_models_loaded()
     assert win.card.isVisible()
     win.close()
+
+
+def test_request_kicad_revert_paths(monkeypatch):
+    import pinpointer.kicad.live_sync as ls
+
+    monkeypatch.setattr(ls, "kicad_pid_for", lambda p: None)
+    assert ls.request_kicad_revert("/nope.kicad_sch") == "none"  # KiCad not running / file not open
+    assert ls.kicad_has_unsaved("/nope.kicad_sch") is False
+
+    class _R:
+        def __init__(self, out):
+            self.stdout = out
+
+    monkeypatch.setattr(ls, "kicad_pid_for", lambda p: 4242)
+    seen = {}
+    monkeypatch.setattr(ls.subprocess, "run", lambda cmd, **kw: seen.update(cmd=cmd) or _R("ok\n"))
+    assert ls.request_kicad_revert("/x/y.kicad_sch") == "ok"
+    assert seen["cmd"][-3:] == ["4242", "revert", "y.kicad_sch"]  # only that KiCad process, only that file
+    monkeypatch.setattr(ls.subprocess, "run", lambda cmd, **kw: _R("dirty\n"))
+    assert ls.kicad_has_unsaved("/x/y.kicad_sch") is True
+
+
+def test_unsaved_kicad_edits_block_writes_and_undo(qapp, tmp_path, monkeypatch):
+    """Never overwrite or revert a file while KiCad holds unsaved edits."""
+    import pinpointer.desktop.main_window as mw
+    from pinpointer.desktop.card import CardRow
+
+    work = tmp_path / "sample.kicad_sch"
+    shutil.copy2(DEMO, work)
+    win = mw.PinPointerWindow(schematic_path=work, live=False, apply_mode="file")
+    win.engine.load_models()
+    win._on_models_loaded()
+    win.show()
+    win.load_file(work)
+    assert _spin(qapp, until=lambda: bool(win.chips_info), timeout=60)
+    win._live_mode = True
+    win._enable_live_card()
+    pin = next(p for p in win.chips_info["U5"]["pins"] if p["pin_key"] == "EN")
+    before = work.read_bytes()
+    reloads = []
+    monkeypatch.setattr(mw, "is_open_in_kicad", lambda p: True)
+    monkeypatch.setattr(mw, "kicad_has_unsaved", lambda p: True)
+    monkeypatch.setattr(win, "_request_kicad_reload", lambda p: reloads.append(p))
+    win._on_live_hover("U5", pin, QPoint(500, 300))
+    QTest.mouseClick(win.card.findChildren(CardRow)[0], Qt.LeftButton)
+    assert work.read_bytes() == before and not reloads
+    assert "unsaved" in win._ftoast.text().lower()
+    win.close()
+
+
+def test_headless_quits_when_kicad_closes(qapp, tmp_path):
+    import pinpointer.desktop.main_window as mw
+
+    win = mw.PinPointerWindow(schematic_path=tmp_path / "none.kicad_sch", live=False)  # never shown = headless
+    quits = []
+    from PySide6.QtWidgets import QApplication as _QA
+
+    orig = _QA.quit
+    _QA.quit = staticmethod(lambda: quits.append(1))
+    try:
+        win._live._state = "searching"
+        win._quit_if_kicad_gone()
+        assert quits == [1]
+        win.show()
+        win._quit_if_kicad_gone()
+        assert quits == [1]  # a visible rail window keeps the app alive
+    finally:
+        _QA.quit = orig
+        win.close()
+
+
+def _paste_window(qapp, tmp_path):
+    import pinpointer.desktop.main_window as mw
+
+    work = tmp_path / "sample.kicad_sch"
+    shutil.copy2(DEMO, work)
+    win = mw.PinPointerWindow(schematic_path=work, live=False)  # default apply mode = "paste"
+    assert win._apply_mode == "paste"
+    win.engine.load_models()
+    win._on_models_loaded()
+    win.show()
+    win.load_file(work)
+    assert _spin(qapp, until=lambda: bool(win.chips_info), timeout=60)
+    win._live_mode = True
+    win._enable_live_card()
+    win._live._win = KicadWindow(wid=77, x=0, y=0, w=100, h=100, canvas=(0, 0, 100, 100))
+    pin = next(p for p in win.chips_info["U5"]["pins"] if p["pin_key"] == "EN")
+    return win, work, pin
+
+
+@pytest.mark.parametrize("pasted,expect", [(True, "click to place"), (False, "ctrl+v")])
+def test_default_click_pastes_into_kicad_without_touching_the_file(qapp, tmp_path, monkeypatch, pasted, expect):
+    """Default accept: no file write, no Revert prompt; full part on the clipboard, Ctrl+V sent to KiCad."""
+    import pinpointer.desktop.main_window as mw
+    from pinpointer.desktop.card import CardRow
+
+    win, work, pin = _paste_window(qapp, tmp_path)
+    before = work.read_bytes()
+    sent: list[int] = []
+    monkeypatch.setattr(mw, "is_open_in_kicad", lambda p: True)
+    monkeypatch.setattr(mw, "paste_into_kicad", lambda wid: sent.append(wid) or pasted)
+    monkeypatch.setattr(mw, "kicad_has_unsaved", lambda p: pytest.fail("paste mode must not need the file guard"))
+    monkeypatch.setattr(win, "_request_kicad_reload", lambda p: pytest.fail("paste mode must not reload KiCad"))
+
+    win._on_live_hover("U5", pin, QPoint(500, 300))
+    QTest.mouseClick(win.card.findChildren(CardRow)[0], Qt.LeftButton)
+
+    assert work.read_bytes() == before, "paste mode must not rewrite the schematic"
+    assert not list(tmp_path.glob("*.pinpointer.bak.*")), "paste mode must not create backups"
+    clip = QApplication.clipboard().text()
+    assert clip.startswith("(lib_symbols") and "(wire" in clip, "KiCad payload must be bare forms with the part wired"
+    assert not any(t in clip for t in ("(kicad_sch", "(paper", "(version", "(generator")), "header makes KiCad paste TEXT"
+    md = QApplication.clipboard().mimeData()
+    assert md.hasFormat("application/kicad") and bytes(md.data("application/kicad")).decode() == clip
+    assert sent == [77]
+    assert expect in win._ftoast.text().lower()
+    win.close()
+
+
+LABELS = [
+    "resistor:pullup:4.7k-10k",
+    "resistor:series:100-1k",
+    "capacitor:bypass_to_gnd:100nF-1uF",
+    "switch:user_button",
+    "led:indicator",
+    "transistor:npn",
+    "connector:header",
+]
+
+
+@pytest.mark.parametrize("label", LABELS)
+def test_clipboard_payload_matches_kiCads_paste_rules(label):
+    """KiCad's Paste parses bare forms only; anything else is pasted as one giant Text object."""
+    from pinpointer.kicad.writer import apply_suggestion, validate_clipboard_payload
+
+    res = apply_suggestion(DEMO, "U5", "EN", label, mode="clipboard")
+    doc = res.clipboard_text
+    assert doc is not None and not res.applied, res.message
+    assert validate_clipboard_payload(doc) == (True, "")
+    assert doc.startswith("(lib_symbols")
+    for forbidden in ("(kicad_sch", "(version", "(generator", "(paper", "(page", "(title_block"):
+        assert forbidden not in doc, forbidden
+    assert "(symbol (lib_id" in doc and "(wire" in doc
+
+
+def test_validator_rejects_what_kicad_would_paste_as_text():
+    from pinpointer.kicad.writer import validate_clipboard_payload
+
+    for bad in (
+        '(kicad_sch (version 20250114) (generator "eeschema") (lib_symbols) (symbol (lib_id "x")))',
+        '(lib_symbols)\n(paper "A4")\n(symbol (lib_id "Device:R"))',
+        '(symbol (lib_id "Device:R") (at 0 0 0))',  # library symbol not embedded
+        '(lib_symbols (symbol "Device:R"',  # unbalanced
+        "",
+        "just some text",
+    ):
+        assert validate_clipboard_payload(bad)[0] is False, bad
+    assert validate_clipboard_payload('(lib_symbols (symbol "Device:R" (x)))\n(symbol (lib_id "Device:R"))')[0]
+
+
+def test_payload_inner_forms_are_valid_kicad_syntax(tmp_path):
+    """Wrap the bare payload in a file shell and let KiCad's own loader parse every form."""
+    import shutil as _sh
+    import subprocess
+
+    from pinpointer.kicad.writer import apply_suggestion
+
+    if not _sh.which("kicad-cli"):
+        pytest.skip("kicad-cli not available")
+    doc = apply_suggestion(DEMO, "U5", "EN", "resistor:pullup:4.7k-10k", mode="clipboard").clipboard_text
+    inner_forms = doc.replace("(lib_symbols", "", 1)  # peel the lib_symbols opener: re-add it inside the shell
+    shell = tmp_path / "shell.kicad_sch"
+    shell.write_text(
+        '(kicad_sch (version 20250114) (generator "eeschema") (generator_version "10.0")\n'
+        f'  (uuid "00000000-0000-0000-0000-000000000001")\n  (paper "A4")\n  {doc}\n)\n'
+    )
+    out = tmp_path / "out.net"
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+    r = subprocess.run(
+        ["kicad-cli", "sch", "export", "netlist", "--format", "kicadsexpr", "-o", str(out), str(shell)],
+        capture_output=True, text=True, env=env, timeout=90,
+    )
+    assert out.exists() and out.stat().st_size > 0, r.stderr or r.stdout
+    assert inner_forms

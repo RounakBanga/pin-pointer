@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QFileSystemWatcher, QPoint, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QFileSystemWatcher, QMimeData, QPoint, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QCursor, QFontDatabase, QGuiApplication, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -39,7 +39,15 @@ from PySide6.QtWidgets import (
 )
 
 from ..kicad.discovery import discover_active_schematic, is_open_in_kicad, launch_in_kicad
-from ..kicad.writer import apply_suggestion, build_kicad_clipboard_snippet, restore_backup
+from ..kicad.live_sync import kicad_has_unsaved
+from ..kicad.writer import (
+    apply_suggestion,
+    build_kicad_clipboard_snippet,
+    list_backups,
+    mark_backup_used,
+    restore_backup,
+    validate_clipboard_payload,
+)
 from ..omission.detector import detect_omissions
 from ..parse import ParsedDesign, parse_schematic
 from ..service.engine import (
@@ -50,7 +58,7 @@ from ..service.engine import (
 )
 from .canvas import SchematicCanvas
 from .card import SuggestionCard
-from .live import LiveSync, paste_into_kicad
+from .live import LiveSync, RevertThread, paste_into_kicad
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +164,7 @@ class PinPointerWindow(QMainWindow):
         compact: bool = True,
         root_dir: Path | None = None,
         live: bool = True,
+        apply_mode: str = "paste",
     ):
         super().__init__()
         self.root_dir = root_dir or Path(__file__).resolve().parents[3]
@@ -204,12 +213,18 @@ class PinPointerWindow(QMainWindow):
         self._toast_timer.setInterval(4000)
 
         self._live_mode = live
+        self._apply_mode = apply_mode  # "paste": attach to KiCad's cursor (no prompt); "file": write + Revert
         self._build_ui()
         self._setup_shortcuts()
         self._live = LiveSync(self)
         self._live.hovered.connect(self._on_live_hover)
         self._live.left.connect(self._on_pin_left)
         self._live.state_changed.connect(self._on_live_state)
+        self._seen_kicad = False
+        self._gone_timer = QTimer(self)
+        self._gone_timer.setSingleShot(True)
+        self._gone_timer.setInterval(10000)
+        self._gone_timer.timeout.connect(self._quit_if_kicad_gone)
         if live:
             self._enable_live_card()
             self._live.start()
@@ -448,7 +463,17 @@ class PinPointerWindow(QMainWindow):
             Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
         )
 
+    def _quit_if_kicad_gone(self) -> None:
+        """Headless mode has no window to close: exit when KiCad has been closed for a while."""
+        if not self.isVisible() and self._live.state == "searching":
+            QApplication.quit()
+
     def _on_live_state(self, state: str) -> None:
+        if state == "searching" and self._seen_kicad:
+            self._gone_timer.start()
+        elif state != "searching":
+            self._seen_kicad = True
+            self._gone_timer.stop()
         text, bg, fg = {
             "live": ("Live hover", "#E5F3E9", "#246A3B"),
             "calibrating": ("Aligning…", "#FDF1DC", "#A65E00"),
@@ -459,29 +484,110 @@ class PinPointerWindow(QMainWindow):
         if state == "live":
             self.show_toast("Hover a chip pin in KiCad to see suggestions")
 
-    def _float_toast(self, msg: str) -> None:
-        """Toast near the pointer (visible over KiCad), plus the rail toast."""
+    @staticmethod
+    def _set_kicad_clipboard(payload: str) -> bool:
+        """Publish *payload* the way KiCad's own Copy does (application/kicad + plain text).
+
+        Refuses anything KiCad's Paste would not parse: KiCad pastes unparseable text as a giant Text object.
+        """
+        ok, _why = validate_clipboard_payload(payload)
+        if not ok:
+            return False
+        md = QMimeData()
+        md.setData("application/kicad", payload.encode("utf-8"))
+        md.setText(payload)
+        QApplication.clipboard().setMimeData(md)
+        return True
+
+    def _paste_into_kicad(self, target_path: Path, chip_ref: str, pin_info: dict[str, Any], label: str) -> None:
+        """Default accept: put the complete part on the clipboard and paste it into KiCad's canvas.
+
+        Nothing is written to the file and KiCad is not reloaded (no Revert prompt); the part attaches
+        to the cursor, you click to place it, and KiCad's own Ctrl+Z undoes it.
+        """
+        res = None
+        try:
+            res = apply_suggestion(target_path, chip_ref, pin_info["pin_key"], label, mode="clipboard")
+        except Exception as e:
+            logger.debug("clipboard payload failed: %s", e)
+        self.dismiss_card()
+        if res is None or not res.clipboard_text or not self._set_kicad_clipboard(res.clipboard_text):
+            why = res.message if res is not None else f"'{label.split(':')[0]}' can't be placed automatically"
+            self._float_toast(f"{why}. Add it from KiCad's library.")
+            return
+        win = self._live.window
+        if win is not None and paste_into_kicad(win.wid):
+            self._float_toast(
+                f"{res.message}. Move to the pin and click to place it. Esc cancels, Ctrl+Z undoes."
+            )
+        else:
+            self._float_toast(f"{res.message}. Copied: click the KiCad canvas and press Ctrl+V.")
+
+    def _request_kicad_reload(self, path: Path) -> None:
+        """Ask the KiCad window that has *path* open to reload it (it confirms with the user)."""
+        t = RevertThread(path, self)
+        t.done.connect(lambda ok, p=path: self._on_revert_done(ok, p))
+        self._revert_thread = t
+        t.start()
+
+    def _on_revert_done(self, result: str, path: Path) -> None:
+        msg = getattr(self, "_applied_msg", "Done")
+        if result == "ok":
+            self._float_toast(f"{msg}. Press Undo to take it back.", undo=True)
+        elif result == "prompt":
+            self._float_toast(f"{msg}. In KiCad, click Yes on the Revert prompt to load it.", undo=True)
+        elif result == "dirty":
+            self._float_toast("KiCad has unsaved changes, so it was not reloaded. Save in KiCad, then File → Revert.", undo=True)
+        else:
+            self._float_toast(f"{msg}. In KiCad use File → Revert to load it.", undo=True)
+
+    def _float_toast(self, msg: str, undo: bool = False) -> None:
+        """Toast near the pointer (visible over KiCad), plus the rail toast. ``undo`` adds a button."""
         self.show_toast(msg)
         if not getattr(self, "_live_mode", False):
             return
+        flags = Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
         if getattr(self, "_ftoast", None) is None:
             self._ftoast = QLabel()
-            self._ftoast.setWindowFlags(
-                Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
-            )
+            self._ftoast.setWindowFlags(flags)
             self._ftoast.setAttribute(Qt.WA_ShowWithoutActivating, True)
+            self._ftoast.setWordWrap(True)
+            self._ftoast.setMaximumWidth(380)
             self._ftoast.setStyleSheet(
                 "background: #221F1B; color: #F7F3E8; border-radius: 6px; padding: 8px 12px; font-size: 12px;"
             )
+            self._ftoast_undo = QPushButton("Undo")
+            self._ftoast_undo.setWindowFlags(flags)
+            self._ftoast_undo.setAttribute(Qt.WA_ShowWithoutActivating, True)
+            self._ftoast_undo.setCursor(Qt.PointingHandCursor)
+            self._ftoast_undo.setStyleSheet(
+                "QPushButton { background: #841F27; color: #FFFDF6; border: none; border-radius: 6px; "
+                "padding: 6px 16px; font-size: 12px; font-weight: 600; } QPushButton:hover { background: #A0272F; }"
+            )
+            self._ftoast_undo.clicked.connect(self._on_toast_undo)
             self._ftoast_timer = QTimer(self)
             self._ftoast_timer.setSingleShot(True)
-            self._ftoast_timer.timeout.connect(self._ftoast.hide)
+            self._ftoast_timer.timeout.connect(self._hide_float_toast)
         self._ftoast.setText(msg)
         self._ftoast.adjustSize()
         pos = QCursor.pos()
         self._ftoast.move(pos.x() + 16, pos.y() + 20)
         self._ftoast.show()
-        self._ftoast_timer.start(4500)
+        if undo:
+            self._ftoast_undo.adjustSize()
+            self._ftoast_undo.move(pos.x() + 16, pos.y() + 24 + self._ftoast.height())
+            self._ftoast_undo.show()
+        else:
+            self._ftoast_undo.hide()
+        self._ftoast_timer.start(12000 if undo else 4500)
+
+    def _hide_float_toast(self) -> None:
+        self._ftoast.hide()
+        self._ftoast_undo.hide()
+
+    def _on_toast_undo(self) -> None:
+        self._hide_float_toast()
+        self._undo_last()
 
     def _on_live_hover(self, chip_ref: str, pin_info: dict[str, Any], screen_pos: QPoint) -> None:
         self._leave_timer.stop()
@@ -570,7 +676,16 @@ class PinPointerWindow(QMainWindow):
             return
         raw_lbl = item["label"]["raw"]
         snippet = build_kicad_clipboard_snippet(raw_lbl)
-        QApplication.clipboard().setText(snippet)
+        if self._active_hover and self.current_path:
+            try:  # full part (library symbols + part + wires) placed at the hovered pin
+                chip_ref, pin_info = self._active_hover
+                res = apply_suggestion(self.current_path, chip_ref, pin_info["pin_key"], raw_lbl, mode="clipboard")
+                snippet = res.clipboard_text or snippet
+            except Exception:
+                pass
+        if not self._set_kicad_clipboard(snippet):
+            self.show_toast(f"Can't build a valid KiCad paste for {raw_lbl}")
+            return
         self.show_toast(f"Copied KiCad symbol '{raw_lbl}' — press Ctrl+V in KiCad")
 
     def _set_status(self, text: str, bg: str, fg: str) -> None:
@@ -888,29 +1003,29 @@ class PinPointerWindow(QMainWindow):
         item: dict[str, Any],
     ) -> None:
         label = item["label"]["raw"]
-        if is_open_in_kicad(target_path):
-            # KiCad owns this file: don't rewrite it underneath the editor. Hand the part to
-            # KiCad via clipboard so Ctrl+V + KiCad's own undo work as normal.
-            QApplication.clipboard().setText(build_kicad_clipboard_snippet(label))
+        if self._apply_mode == "paste" and is_open_in_kicad(target_path):
+            self._paste_into_kicad(target_path, chip_ref, pin_info, label)
+            return
+        if is_open_in_kicad(target_path) and kicad_has_unsaved(target_path):
             self.dismiss_card()
-            win = self._live.window
-            if win is not None and paste_into_kicad(win.wid):
-                self._float_toast(f"{label}: attached to your cursor in KiCad. Click to place it, Esc to cancel.")
-            else:
-                self._float_toast(f"{label} copied. Click the KiCad canvas, then press Ctrl+V.")
+            self._float_toast("KiCad has unsaved changes. Save (Ctrl+S) in KiCad, then click again.")
             return
         try:
             res = apply_suggestion(target_path, chip_ref, pin_info["pin_key"], label, mode="file")
             if not res.applied:
-                self.show_toast(res.message)
+                self._float_toast(res.message)
                 return
             if res.backup_path:
                 self._undo_stack.append((target_path, res.backup_path))
             self.dismiss_card()
             invalidate_svg_cache_for_path(target_path)
             self.load_file(target_path, preserve_view=True)
-            kicad_note = " · File → Revert in KiCad to reload" if is_open_in_kicad(target_path) else ""
-            self.show_toast(f"{res.message} · Ctrl+Z to undo{kicad_note}")
+            if is_open_in_kicad(target_path):
+                self._applied_msg = res.message
+                self._float_toast(f"{res.message}. Loading it into KiCad…", undo=True)
+                self._request_kicad_reload(target_path)
+            else:
+                self.show_toast(f"{res.message} · Ctrl+Z to undo")
         except Exception as e:
             self.show_toast(f"Apply failed: {e}")
 
@@ -924,15 +1039,37 @@ class PinPointerWindow(QMainWindow):
         super().closeEvent(event)
 
     def _undo_last(self) -> None:
-        if not self._undo_stack:
-            self.show_toast("Nothing to undo")
+        """Undo Pin-Pointer's last write. Falls back to the backups on disk, so it still works
+        after a restart (KiCad's own Ctrl+Z can't: File -> Revert clears its history)."""
+        target: Path | None = None
+        bak: Path | None = None
+        while self._undo_stack:
+            t, b = self._undo_stack.pop()
+            if Path(b).exists():
+                target, bak = Path(t), Path(b)
+                break
+        if target is None and self.current_path is not None:
+            baks = list_backups(self.current_path)
+            if baks:
+                target, bak = self.current_path, baks[0]
+        if target is None or bak is None:
+            self._float_toast("Nothing to undo")
             return
-        target_path, backup_path = self._undo_stack.pop()
-        if Path(backup_path).exists():
-            restore_backup(target_path, Path(backup_path))
-            invalidate_svg_cache_for_path(target_path)
-            self.load_file(target_path, preserve_view=True)
-            self.show_toast(f"Undid last change to {target_path.name}")
+        if is_open_in_kicad(target) and kicad_has_unsaved(target):
+            if (target, bak) not in self._undo_stack:
+                self._undo_stack.append((target, bak))  # keep it so Undo still works after saving
+            self._float_toast("KiCad has unsaved changes. Save (Ctrl+S) in KiCad, then press Undo again.")
+            return
+        restore_backup(target, bak)
+        mark_backup_used(bak)
+        invalidate_svg_cache_for_path(target)
+        self.load_file(target, preserve_view=True)
+        if is_open_in_kicad(target):
+            self._applied_msg = f"Undid the last change to {target.name}"
+            self._float_toast(f"{self._applied_msg}. Reloading KiCad…")
+            self._request_kicad_reload(target)
+        else:
+            self._float_toast(f"Undid the last change to {target.name}")
 
 
 def launch_desktop_app(
@@ -942,8 +1079,11 @@ def launch_desktop_app(
     compact: bool = True,
     launch_kicad: bool = True,
     live: bool = True,
+    rail: bool | None = None,
+    apply_mode: str = "paste",
 ) -> int:
     import os
+    import signal
 
     if live:
         # Live hover needs XWayland: real KiCad is an X11 client and we position popups absolutely.
@@ -967,6 +1107,15 @@ def launch_desktop_app(
         always_on_top=always_on_top,
         compact=compact,
         live=live,
+        apply_mode=apply_mode,
     )
-    win.show()
+    show_rail = (not live) if rail is None else rail
+    if show_rail:
+        win.show()
+    else:
+        # No second window: real KiCad is the UI; Pin-Pointer is only the hover card, badge and toasts.
+        app.setQuitOnLastWindowClosed(False)
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        app.aboutToQuit.connect(win.close)  # stops the worker threads cleanly
+        print("[pinpointer] running over KiCad: hover a chip pin. Ctrl+C here (or closing KiCad) quits.", flush=True)
     return app.exec()
