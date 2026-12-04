@@ -1,0 +1,10 @@
+{
+  "evaluated_events": 5000,
+  "covered_events": 5000,
+  "coverage": 1.0,
+  "s1_top1": 0.2796,
+  "s1_top3": 0.5448,
+  "s1_recall20": 0.8478,
+  "s2_top1": 0.3142,
+  "s2_top3": 0.5432
+}

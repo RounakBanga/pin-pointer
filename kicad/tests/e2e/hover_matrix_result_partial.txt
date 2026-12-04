@@ -1,0 +1,171 @@
+== ams1117_63a2a5a9e67a845a.kicad_sch / fit objects
+calibrate (562, 375, 962, 775): 128 raw hits, 83 confirmed
+scan: 83 hover hits, 82 distinct pins
+RESULT fit objects (230, 30, 0, 0)
+== ams1117_63a2a5a9e67a845a.kicad_sch / zoom in
+calibrate (562, 375, 962, 775): 69 raw hits, 30 confirmed
+scan: 30 hover hits, 28 distinct pins
+RESULT zoom in (93, 7, 0, 0)
+== ams1117_63a2a5a9e67a845a.kicad_sch / panned
+calibrate (562, 375, 962, 775): 58 raw hits, 41 confirmed
+scan: 41 hover hits, 37 distinct pins
+missed ('U6', '12') type input
+missed ('U6', '13') type output
+missed ('U6', '14') type input
+missed ('U6', '15') type input
+missed ('U6', '1') type input
+missed ('U6', '16') type no_connect
+missed ('U6', '8') type power_in
+missed ('U6', '11') type passive
+missed ('U6', '9') type power_in
+wrong ('U6', '10') -> ('U6', '8')
+wrong ('U6', '6') -> ('U6', '9')
+missed ('U6', '7') type bidirectional
+missed ('U5', '17') type power_out
+missed ('U5', '15') type bidirectional
+missed ('U5', '16') type bidirectional
+missed ('U5', '19') type input
+missed ('U5', '27') type input
+wrong ('U5', '4') -> ('U5', '20')
+missed ('U1', '3') type input
+missed ('U1', '4') type input
+missed ('U1', '5') type input
+missed ('U1', '6') type input
+missed ('U1', '7') type input
+missed ('U1', '35') type bidirectional
+missed ('U1', '34') type bidirectional
+missed ('U1', '19') type bidirectional
+missed ('U1', '20') type bidirectional
+missed ('U1', '21') type bidirectional
+missed ('U1', '22') type bidirectional
+missed ('U1', '17') type bidirectional
+missed ('U1', '18') type bidirectional
+missed ('Brd1', '1') type input
+missed ('Brd1', '2') type input
+missed ('Brd1', '3') type input
+missed ('Brd1', '4') type input
+missed ('U2', '3') type power_in
+missed ('#PWR0102', '1') type power_in
+wrong ('C5', '1') -> ('U2', '2')
+missed ('C5', '2') type passive
+missed ('J7', '1') type passive
+wrong ('J5', '1') -> ('U6', '10')
+wrong ('R9', '1') -> ('R9', '2')
+missed ('R9', '2') type passive
+missed ('#PWR026', '1') type power_in
+missed ('#PWR025', '1') type power_in
+missed ('#PWR010', '1') type power_in
+missed ('#PWR09', '1') type power_in
+missed ('#PWR022', '1') type power_in
+missed ('#PWR016', '1') type power_in
+missed ('#PWR017', '1') type power_in
+RESULT panned (109, 23, 44, 6)
+== ams1117_63a2a5a9e67a845a.kicad_sch / zoom out
+calibrate (562, 375, 962, 775): 125 raw hits, 82 confirmed
+scan: 82 hover hits, 78 distinct pins
+RESULT zoom out (242, 30, 0, 0)
+== atmega328p_cab897e9d9cb7219.kicad_sch / fit objects
+calibrate (562, 375, 962, 775): 79 raw hits, 48 confirmed
+scan: 48 hover hits, 42 distinct pins
+missed ('#SUPPLY03', '~') type power_in
+RESULT fit objects (181, 45, 1, 0)
+== atmega328p_cab897e9d9cb7219.kicad_sch / zoom in
+calibrate (562, 375, 962, 775): 41 raw hits, 19 confirmed
+calibrate (330, 140, 1195, 1010): 214 raw hits, 90 confirmed
+scan: 90 hover hits, 68 distinct pins
+missed ('#PWR01', '1') type power_in
+RESULT zoom in (79, 10, 1, 0)
+== atmega328p_cab897e9d9cb7219.kicad_sch / panned
+calibrate (562, 375, 962, 775): 70 raw hits, 39 confirmed
+scan: 39 hover hits, 25 distinct pins
+missed ('#PWR061', '1') type power_in
+missed ('#PWR063', '1') type power_in
+missed ('#SUPPLY02', '~') type power_in
+missed ('C12', '1') type passive
+missed ('C12', '2') type passive
+missed ('C4', '1') type passive
+missed ('#SUPPLY03', '~') type power_in
+missed ('Y1', '2') type passive
+missed ('#SUPPLY05', '~') type power_in
+missed ('#PWR04', '1') type power_in
+missed ('D6', '2') type passive
+wrong ('#PWR030', '1') -> ('U4', '1')
+missed ('#PWR08', '1') type power_in
+missed ('J3', '1') type passive
+missed ('J3', '2') type passive
+wrong ('#PWR07', '1') -> ('U3', '1')
+missed ('R10', '1') type passive
+missed ('#PWR064', '1') type power_in
+missed ('C3', '1') type passive
+missed ('#PWR03', '1') type power_in
+missed ('#SUPPLY01', '~') type power_in
+missed ('#PWR062', '1') type power_in
+RESULT panned (89, 49, 20, 2)
+== atmega328p_cab897e9d9cb7219.kicad_sch / zoom out
+calibrate (562, 375, 962, 775): 116 raw hits, 65 confirmed
+scan: 65 hover hits, 61 distinct pins
+missed ('#SUPPLY02', '~') type power_in
+missed ('#SUPPLY03', '~') type power_in
+missed ('#SUPPLY01', '~') type power_in
+RESULT zoom out (189, 49, 3, 0)
+== esp32_wroom_32_67c7c4b729df48c2.kicad_sch / fit objects
+calibrate (562, 375, 962, 775): 69 raw hits, 47 confirmed
+scan: 47 hover hits, 39 distinct pins
+missed ('J4', '1') type passive
+missed ('J4', '2') type passive
+missed ('J4', '3') type passive
+missed ('J4', '4') type passive
+missed ('J4', '5') type passive
+missed ('J4', '6') type passive
+missed ('J4', '7') type passive
+missed ('J4', '8') type passive
+missed ('J4', '9') type passive
+missed ('J4', '10') type passive
+missed ('#PWR0104', '1') type power_in
+missed ('R9', '1') type passive
+wrong ('R9', '2') -> ('R9', '1')
+missed ('#PWR0109', '1') type power_in
+missed ('#PWR049', '1') type power_in
+missed ('#PWR0105', '1') type power_in
+missed ('#PWR0107', '1') type power_in
+missed ('#PWR072', '1') type power_in
+missed ('#PWR063', '1') type power_in
+missed ('R29', '1') type passive
+wrong ('R29', '2') -> ('#PWR071', '1')
+missed ('U6', '1') type input
+missed ('U6', '2') type input
+missed ('U6', '7') type passive
+missed ('U6', '8') type input
+wrong ('U6', '9') -> ('#PWR071', '1')
+missed ('U6', '14') type power_in
+missed ('#PWR071', '1') type power_in
+wrong ('C7', '1') -> ('C6', '1')
+wrong ('C7', '2') -> ('C6', '2')
+missed ('#PWR064', '1') type power_in
+missed ('C12', '1') type passive
+missed ('C12', '2') type passive
+missed ('#PWR0103', '1') type power_in
+missed ('#PWR044', '1') type power_in
+missed ('R28', '1') type passive
+missed ('R15', '1') type passive
+missed ('R15', '2') type passive
+missed ('#PWR0108', '1') type power_in
+missed ('#PWR050', '1') type power_in
+wrong ('C18', '1') -> ('C19', '1')
+missed ('C18', '2') type passive
+missed ('#FLG0102', '1') type power_out
+wrong ('#PWR062', '1') -> ('C19', '2')
+missed ('R16', '1') type passive
+missed ('R16', '2') type passive
+missed ('J6', '1') type passive
+missed ('J6', '2') type passive
+missed ('J6', '3') type passive
+missed ('J6', '4') type passive
+missed ('J6', '5') type passive
+missed ('J6', '6') type passive
+missed ('J6', '7') type passive
+missed ('J6', '8') type passive
+missed ('#PWR039', '1') type power_in
+missed ('R10', '1') type passive
+missed ('R10', '2') type passive
+wrong ('#PWR035', '1') -> ('R10', '1')
