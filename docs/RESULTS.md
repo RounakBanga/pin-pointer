@@ -95,7 +95,11 @@ No pointer is involved, so this scales to many designs.
 
 So connectivity differences between KiCad and the parser change the omission flags occasionally but did not change a
 single top-3 list in this sample (the shipped re-ranker uses 5 trees, so the top-3 is dominated by Stage 1 statistics
-of the pin). 121 native pin lines had no Python counterpart and are left out of the table (not analysed further).
+of the pin). 121 native pin lines had no Python counterpart and are left out of the table. 114 are chips whose reference the
+Python parser never sees: it reads the symbol's `Reference` property, KiCad reads the reference in the symbol's
+`(instances ...)` block, and in 3 designs the two disagree (111 of the pins; e.g. property `U16`, instance `U15`).
+The other 7 share a pin number with another pin of the chip but have a different pin key (symbols that reuse numbers).
+The parser quirk also affected the training data; fixing it would change the dataset and need a retrain, so it is documented, not changed.
 (A first version of the comparison keyed pins by number only and reported 6 false mismatches on one FireBeetle symbol
 that reuses pin numbers; the key is now number plus pin key.)
 

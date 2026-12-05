@@ -176,8 +176,6 @@ def main():
             pickle.dump(evs, f)
         logger.info(f"Saved {len(evs)} {sp} hide events")
 
-    # Save a few unseen test design paths for demo
-    test_uids = [r["uid"] for r in anchor_designs if uid_to_split[r["uid"]] == "test"]
     demo_candidates = [
         {"uid": r["uid"], "file_name": r["file_name"], "chips": r["anchor_chips"], "n_events": len(r["events"])}
         for r in anchor_designs

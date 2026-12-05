@@ -66,3 +66,10 @@ plan in the repository history.
 | Live facts versus the Python reference | `tests/e2e/dump_sweep.py` | 9,910 pins on 327 real designs: top-3 identical on all |
 | Top-3 parity on the demo sheets, latency | `tests/e2e/top3_parity.py` | 163 of 163 comparable pins equal; warm median 1.5 ms |
 | Idle CPU and memory | `tests/e2e/idle_probe.py` | 0.0 % CPU idle off and on; pin-hover phase not yet measured |
+
+## Toolbar icon
+`kicad-src/resources/bitmaps_png/sources/{light,dark}/pin_pointer.svg` are the sources (CC-BY-SA, drawn for this project);
+the PNGs in `png/` were rendered like KiCad's `MAINTAIN_PNGS` step does it:
+`inkscape --export-area-snap --export-type=png X.svg --export-filename tmp.png -w N -h N`, then `pngcrush -rem alla`,
+for N = 16, 24, 32, 48, 64 and both themes. `apply_pin_pointer.py` copies them, registers `pin_pointer` in the bitmap list,
+the `BITMAPS` enum and `common/bitmap_info.cpp`.

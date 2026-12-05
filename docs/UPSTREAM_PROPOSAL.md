@@ -53,4 +53,4 @@ shipped separately under its own licence, see `docs/MODEL_CARD.md`).
 
 * Should hover be an event on the tool framework (`TOOL_EVENT`) instead of a direct call?
 * Is a provider interface the right abstraction, or should this stay out of tree?
-* Icon pipeline: the prototype uses a placeholder icon; new icons need the SVG/PNG pipeline.
+* Icon pipeline: the prototype adds one icon (SVG sources in both themes plus PNGs rendered with inkscape and pngcrush), registered by hand in `bitmaps_list.h` and `common/bitmap_info.cpp`; is that the preferred route for contributed icons?

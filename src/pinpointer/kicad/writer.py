@@ -284,7 +284,7 @@ def apply_suggestion(
 
     supported = {
         "resistor", "capacitor", "inductor", "ferrite",
-        "led", "diode", "tvs_esd", "switch", "crystal", "transistor", "connector",
+        "led", "diode", "tvs_esd", "switch", "crystal", "transistor", "connector", "fuse",
     }
     installed_ic = None
     if family not in supported:
@@ -334,6 +334,7 @@ def apply_suggestion(
             "capacitor": "100nF",
             "inductor": "10uH",
             "ferrite": "FB",
+            "fuse": "Fuse",
             "led": "LED",
             "diode": "1N4148",
             "tvs_esd": "PESD5V0",
@@ -347,6 +348,7 @@ def apply_suggestion(
         "capacitor": ("Device", "C", "C"),
         "inductor": ("Device", "L", "L"),
         "ferrite": ("Device", "L", "FB"),
+        "fuse": ("Device", "Fuse", "F"),
         "led": ("Device", "LED", "D"),
         "diode": ("Device", "D", "D"),
         "tvs_esd": ("Device", "D", "D"),
@@ -379,7 +381,9 @@ def apply_suggestion(
     # Find collision-free (comp_x, comp_y)
     comp_x = _snap_grid(px + dir_x * 12.7)
     base_y = _snap_grid(py - 3.81) if power_rail == "+3V3" else _snap_grid(py + 3.81)
-    if family in ("switch", "crystal", "transistor"):
+    # Device:D, LED and friends are drawn lengthways (pins left and right), like switches and crystals.
+    horizontal = ("switch", "crystal", "led", "diode", "tvs_esd")
+    if family in horizontal or family == "transistor":
         base_y = _snap_grid(py)
     comp_y = base_y
     for dx_mult in (12.7, 17.78, 22.86, 27.94):
@@ -464,7 +468,7 @@ def apply_suggestion(
             f'  )'
         )
         snippets.append(f'  (wire (pts (xy {e_x} {e_y}) (xy {e_x} {pwr_y})) (uuid "{uuid.uuid4()}"))')
-    elif family in ("switch", "crystal"):
+    elif family in horizontal:
         offset_x = 5.08 if family == "switch" else 3.81
         p1_x, p1_y = comp_x - offset_x, comp_y
         p2_x, _p2_y = comp_x + offset_x, comp_y

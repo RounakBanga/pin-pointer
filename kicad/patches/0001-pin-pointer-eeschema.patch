@@ -1,3 +1,87 @@
+diff --git a/common/bitmap_info.cpp b/common/bitmap_info.cpp
+index 59c02ca4..e46eefaf 100644
+--- a/common/bitmap_info.cpp
++++ b/common/bitmap_info.cpp
+@@ -472,6 +472,7 @@ void BuildBitmapInfo( std::unordered_map<BITMAPS, std::vector<BITMAP_INFO>>& aBi
+     aBitmapInfoCache[BITMAPS::auto_associate].emplace_back( BITMAPS::auto_associate, wxT( "auto_associate_24.png" ), 24, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::auto_track_width].emplace_back( BITMAPS::auto_track_width, wxT( "auto_track_width_24.png" ), 24, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::autoplace_fields].emplace_back( BITMAPS::autoplace_fields, wxT( "autoplace_fields_24.png" ), 24, wxT( "light" ) );
++    aBitmapInfoCache[BITMAPS::pin_pointer].emplace_back( BITMAPS::pin_pointer, wxT( "pin_pointer_24.png" ), 24, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_back].emplace_back( BITMAPS::axis3d_back, wxT( "axis3d_back_24.png" ), 24, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_bottom].emplace_back( BITMAPS::axis3d_bottom, wxT( "axis3d_bottom_24.png" ), 24, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_front].emplace_back( BITMAPS::axis3d_front, wxT( "axis3d_front_24.png" ), 24, wxT( "light" ) );
+@@ -931,6 +932,7 @@ void BuildBitmapInfo( std::unordered_map<BITMAPS, std::vector<BITMAP_INFO>>& aBi
+     aBitmapInfoCache[BITMAPS::auto_associate].emplace_back( BITMAPS::auto_associate, wxT( "auto_associate_dark_24.png" ), 24, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::auto_track_width].emplace_back( BITMAPS::auto_track_width, wxT( "auto_track_width_dark_24.png" ), 24, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::autoplace_fields].emplace_back( BITMAPS::autoplace_fields, wxT( "autoplace_fields_dark_24.png" ), 24, wxT( "dark" ) );
++    aBitmapInfoCache[BITMAPS::pin_pointer].emplace_back( BITMAPS::pin_pointer, wxT( "pin_pointer_dark_24.png" ), 24, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_back].emplace_back( BITMAPS::axis3d_back, wxT( "axis3d_back_dark_24.png" ), 24, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_bottom].emplace_back( BITMAPS::axis3d_bottom, wxT( "axis3d_bottom_dark_24.png" ), 24, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_front].emplace_back( BITMAPS::axis3d_front, wxT( "axis3d_front_dark_24.png" ), 24, wxT( "dark" ) );
+@@ -1390,6 +1392,7 @@ void BuildBitmapInfo( std::unordered_map<BITMAPS, std::vector<BITMAP_INFO>>& aBi
+     aBitmapInfoCache[BITMAPS::auto_associate].emplace_back( BITMAPS::auto_associate, wxT( "auto_associate_16.png" ), 16, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::auto_track_width].emplace_back( BITMAPS::auto_track_width, wxT( "auto_track_width_16.png" ), 16, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::autoplace_fields].emplace_back( BITMAPS::autoplace_fields, wxT( "autoplace_fields_16.png" ), 16, wxT( "light" ) );
++    aBitmapInfoCache[BITMAPS::pin_pointer].emplace_back( BITMAPS::pin_pointer, wxT( "pin_pointer_16.png" ), 16, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_back].emplace_back( BITMAPS::axis3d_back, wxT( "axis3d_back_16.png" ), 16, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_bottom].emplace_back( BITMAPS::axis3d_bottom, wxT( "axis3d_bottom_16.png" ), 16, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_front].emplace_back( BITMAPS::axis3d_front, wxT( "axis3d_front_16.png" ), 16, wxT( "light" ) );
+@@ -1848,6 +1851,7 @@ void BuildBitmapInfo( std::unordered_map<BITMAPS, std::vector<BITMAP_INFO>>& aBi
+     aBitmapInfoCache[BITMAPS::auto_associate].emplace_back( BITMAPS::auto_associate, wxT( "auto_associate_dark_16.png" ), 16, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::auto_track_width].emplace_back( BITMAPS::auto_track_width, wxT( "auto_track_width_dark_16.png" ), 16, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::autoplace_fields].emplace_back( BITMAPS::autoplace_fields, wxT( "autoplace_fields_dark_16.png" ), 16, wxT( "dark" ) );
++    aBitmapInfoCache[BITMAPS::pin_pointer].emplace_back( BITMAPS::pin_pointer, wxT( "pin_pointer_dark_16.png" ), 16, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_back].emplace_back( BITMAPS::axis3d_back, wxT( "axis3d_back_dark_16.png" ), 16, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_bottom].emplace_back( BITMAPS::axis3d_bottom, wxT( "axis3d_bottom_dark_16.png" ), 16, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_front].emplace_back( BITMAPS::axis3d_front, wxT( "axis3d_front_dark_16.png" ), 16, wxT( "dark" ) );
+@@ -2306,6 +2310,7 @@ void BuildBitmapInfo( std::unordered_map<BITMAPS, std::vector<BITMAP_INFO>>& aBi
+     aBitmapInfoCache[BITMAPS::auto_associate].emplace_back( BITMAPS::auto_associate, wxT( "auto_associate_32.png" ), 32, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::auto_track_width].emplace_back( BITMAPS::auto_track_width, wxT( "auto_track_width_32.png" ), 32, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::autoplace_fields].emplace_back( BITMAPS::autoplace_fields, wxT( "autoplace_fields_32.png" ), 32, wxT( "light" ) );
++    aBitmapInfoCache[BITMAPS::pin_pointer].emplace_back( BITMAPS::pin_pointer, wxT( "pin_pointer_32.png" ), 32, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_back].emplace_back( BITMAPS::axis3d_back, wxT( "axis3d_back_32.png" ), 32, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_bottom].emplace_back( BITMAPS::axis3d_bottom, wxT( "axis3d_bottom_32.png" ), 32, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_front].emplace_back( BITMAPS::axis3d_front, wxT( "axis3d_front_32.png" ), 32, wxT( "light" ) );
+@@ -2764,6 +2769,7 @@ void BuildBitmapInfo( std::unordered_map<BITMAPS, std::vector<BITMAP_INFO>>& aBi
+     aBitmapInfoCache[BITMAPS::auto_associate].emplace_back( BITMAPS::auto_associate, wxT( "auto_associate_dark_32.png" ), 32, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::auto_track_width].emplace_back( BITMAPS::auto_track_width, wxT( "auto_track_width_dark_32.png" ), 32, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::autoplace_fields].emplace_back( BITMAPS::autoplace_fields, wxT( "autoplace_fields_dark_32.png" ), 32, wxT( "dark" ) );
++    aBitmapInfoCache[BITMAPS::pin_pointer].emplace_back( BITMAPS::pin_pointer, wxT( "pin_pointer_dark_32.png" ), 32, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_back].emplace_back( BITMAPS::axis3d_back, wxT( "axis3d_back_dark_32.png" ), 32, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_bottom].emplace_back( BITMAPS::axis3d_bottom, wxT( "axis3d_bottom_dark_32.png" ), 32, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_front].emplace_back( BITMAPS::axis3d_front, wxT( "axis3d_front_dark_32.png" ), 32, wxT( "dark" ) );
+@@ -3222,6 +3228,7 @@ void BuildBitmapInfo( std::unordered_map<BITMAPS, std::vector<BITMAP_INFO>>& aBi
+     aBitmapInfoCache[BITMAPS::auto_associate].emplace_back( BITMAPS::auto_associate, wxT( "auto_associate_48.png" ), 48, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::auto_track_width].emplace_back( BITMAPS::auto_track_width, wxT( "auto_track_width_48.png" ), 48, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::autoplace_fields].emplace_back( BITMAPS::autoplace_fields, wxT( "autoplace_fields_48.png" ), 48, wxT( "light" ) );
++    aBitmapInfoCache[BITMAPS::pin_pointer].emplace_back( BITMAPS::pin_pointer, wxT( "pin_pointer_48.png" ), 48, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_back].emplace_back( BITMAPS::axis3d_back, wxT( "axis3d_back_48.png" ), 48, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_bottom].emplace_back( BITMAPS::axis3d_bottom, wxT( "axis3d_bottom_48.png" ), 48, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_front].emplace_back( BITMAPS::axis3d_front, wxT( "axis3d_front_48.png" ), 48, wxT( "light" ) );
+@@ -3680,6 +3687,7 @@ void BuildBitmapInfo( std::unordered_map<BITMAPS, std::vector<BITMAP_INFO>>& aBi
+     aBitmapInfoCache[BITMAPS::auto_associate].emplace_back( BITMAPS::auto_associate, wxT( "auto_associate_dark_48.png" ), 48, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::auto_track_width].emplace_back( BITMAPS::auto_track_width, wxT( "auto_track_width_dark_48.png" ), 48, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::autoplace_fields].emplace_back( BITMAPS::autoplace_fields, wxT( "autoplace_fields_dark_48.png" ), 48, wxT( "dark" ) );
++    aBitmapInfoCache[BITMAPS::pin_pointer].emplace_back( BITMAPS::pin_pointer, wxT( "pin_pointer_dark_48.png" ), 48, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_back].emplace_back( BITMAPS::axis3d_back, wxT( "axis3d_back_dark_48.png" ), 48, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_bottom].emplace_back( BITMAPS::axis3d_bottom, wxT( "axis3d_bottom_dark_48.png" ), 48, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_front].emplace_back( BITMAPS::axis3d_front, wxT( "axis3d_front_dark_48.png" ), 48, wxT( "dark" ) );
+@@ -4138,6 +4146,7 @@ void BuildBitmapInfo( std::unordered_map<BITMAPS, std::vector<BITMAP_INFO>>& aBi
+     aBitmapInfoCache[BITMAPS::auto_associate].emplace_back( BITMAPS::auto_associate, wxT( "auto_associate_64.png" ), 64, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::auto_track_width].emplace_back( BITMAPS::auto_track_width, wxT( "auto_track_width_64.png" ), 64, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::autoplace_fields].emplace_back( BITMAPS::autoplace_fields, wxT( "autoplace_fields_64.png" ), 64, wxT( "light" ) );
++    aBitmapInfoCache[BITMAPS::pin_pointer].emplace_back( BITMAPS::pin_pointer, wxT( "pin_pointer_64.png" ), 64, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_back].emplace_back( BITMAPS::axis3d_back, wxT( "axis3d_back_64.png" ), 64, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_bottom].emplace_back( BITMAPS::axis3d_bottom, wxT( "axis3d_bottom_64.png" ), 64, wxT( "light" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_front].emplace_back( BITMAPS::axis3d_front, wxT( "axis3d_front_64.png" ), 64, wxT( "light" ) );
+@@ -4596,6 +4605,7 @@ void BuildBitmapInfo( std::unordered_map<BITMAPS, std::vector<BITMAP_INFO>>& aBi
+     aBitmapInfoCache[BITMAPS::auto_associate].emplace_back( BITMAPS::auto_associate, wxT( "auto_associate_dark_64.png" ), 64, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::auto_track_width].emplace_back( BITMAPS::auto_track_width, wxT( "auto_track_width_dark_64.png" ), 64, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::autoplace_fields].emplace_back( BITMAPS::autoplace_fields, wxT( "autoplace_fields_dark_64.png" ), 64, wxT( "dark" ) );
++    aBitmapInfoCache[BITMAPS::pin_pointer].emplace_back( BITMAPS::pin_pointer, wxT( "pin_pointer_dark_64.png" ), 64, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_back].emplace_back( BITMAPS::axis3d_back, wxT( "axis3d_back_dark_64.png" ), 64, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_bottom].emplace_back( BITMAPS::axis3d_bottom, wxT( "axis3d_bottom_dark_64.png" ), 64, wxT( "dark" ) );
+     aBitmapInfoCache[BITMAPS::axis3d_front].emplace_back( BITMAPS::axis3d_front, wxT( "axis3d_front_dark_64.png" ), 64, wxT( "dark" ) );
 diff --git a/eeschema/CMakeLists.txt b/eeschema/CMakeLists.txt
 index 2763e330..44a43899 100644
 --- a/eeschema/CMakeLists.txt
@@ -6803,3 +6887,313 @@ index 00000000..7d9d6e5b
 +};
 +
 +#endif // PANEL_PIN_POINTER_H
+diff --git a/include/bitmaps/bitmaps_list.h b/include/bitmaps/bitmaps_list.h
+index 37a5cb0e..19e58fda 100644
+--- a/include/bitmaps/bitmaps_list.h
++++ b/include/bitmaps/bitmaps_list.h
+@@ -115,6 +115,7 @@ enum class BITMAPS : unsigned int
+     auto_delete_track,
+     auto_track_width,
+     autoplace_fields,
++    pin_pointer,
+     axis3d,
+     axis3d_back,
+     axis3d_bottom,
+diff --git a/resources/bitmaps_png/CMakeLists.txt b/resources/bitmaps_png/CMakeLists.txt
+index b794dca9..e0c54960 100644
+--- a/resources/bitmaps_png/CMakeLists.txt
++++ b/resources/bitmaps_png/CMakeLists.txt
+@@ -233,6 +233,7 @@ set( BMAPS_MID
+     auto_associate
+     auto_track_width
+     autoplace_fields
++    pin_pointer
+     axis3d_back
+     axis3d_bottom
+     axis3d_front
+diff --git a/resources/bitmaps_png/png/pin_pointer_16.png b/resources/bitmaps_png/png/pin_pointer_16.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..4624dd26b06c5efcdaf841f63535b9614c787b64
+GIT binary patch
+literal 313
+zcmV-90mlA`P)<h;3K|Lk000e1NJLTq000mG000mO1^@s6AM^iV00031Nkl<ZILl-B
+z|NlP&B^a-ymzS4>x3{+vIt~pD<soQ5baZrke0=<e^z`(1=r}Sm@|~}*uMr^wZa;ti
+z{699ZX3d&^etv#s7zX(J`)dJBE(hU|kdQY|o;<;7z}&fW{{z)*^YQTs1Zxy;KBy?w
+zcr;hFba{!FUqB^E2FNrV(vxaD@)C%r0P!xVrXxFnrZPrFMcu*U1&{&dU@u5F9GxlI
+zbfiGC@o<Yo!*K`c#-mTAn~tnCDw^}*>OCS{fN8+tXCxUQ({xN1?1hG-Q>7XY?*V#Y
+zJ4s#u5kQ+2K!K=HzLNAnq)IfBnvhnnUX48=p&8IdQBtNjGZBjcr!=uwuZtEE00000
+LNkvXXu0mjf0sDcl
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/bitmaps_png/png/pin_pointer_24.png b/resources/bitmaps_png/png/pin_pointer_24.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..71665b3a963c8222d87b39811b1a26f1cbdc980c
+GIT binary patch
+literal 422
+zcmV;X0a^ZuP)<h;3K|Lk000e1NJLTq000;O000;W1^@s6;CDUv0004PNkl<ZNXKLN
+z|NlP&EiuEOu^==wl;7Li+ZZ4A_4PFZsUz6}phkOtfB$bl`adBIRQDBVnJuXnEX&Q!
+z{d4>F?f-;uPEO7rp!%hxTCl0Px%oda0HhA29<K%H;SJPqu%V%WC<{R9K<YvIK;~ez
+zz{kgDE_&D|CMFVP0Z1K856B$2p^}Zq+@%_i%mLzc@^$-aokC))sOAHpp-n*iABdj;
+z@kJp13&htI8uklN90$@3M-4y*0_m9yleV!-HJss+Y&dEM6#F67aAY#&7Bn6%23erg
+zafTmAZvo=3GR+57f%G})#v{Lg_^y1-j;~IQtBJB8KR+L2!BZe!1;nwa7Bn5*3}k<i
+zX*i}rJqwx+>%)Vn;VPR<-!V>!rbG5Xv7b~4B5))(9BHIkB%>tLh9k4V$+Tf_4ONpV
+zT{0S7iwc?-cG!w*P%%ui;u=(ekW%3QX&bVtOi-0bsLJ&8^yC|yl|H!`00dS<Rz)dB
+QYXATM07*qoM6N<$g0D=qlmGw#
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/bitmaps_png/png/pin_pointer_32.png b/resources/bitmaps_png/png/pin_pointer_32.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..36a0a609e55f12646239477d3647375419d91753
+GIT binary patch
+literal 558
+zcmV+}0@3}6P)<h;3K|Lk000e1NJLTq001BW001Be1^@s6b9#F80005?Nkl<ZSi@uZ
+z|NlS3Kw^eb2auzwp`n4v&(BZK-{0SbSPWEe9U2<SL$L#ZhH(1&`W^)0|774-K!=!6
+z<N%-{c_70I3k&~GnKFfF+|khibHqVP9WVoA(E0P{|C0*B!^1%ictfcJW`Z1W;lc%y
+z9S|8A339-@q2mCc;#D9GX!r-n0f!D9BH00ffq@_g{DYeF2ACjY29E=@8?LfRHy){#
+zYCLiqh<^d`6X}MdGo@M%%F;Xv<k}Al0xdib#Q(A2H!@AfbZP1U>4qbVp_W~hY&dFX
+zJo5~zM8hF1sivcwq2d=nAw&}gNH-i-gIe+t6x<SRheV~C4rfU<A5mACw2d9)D3H8l
+z^RY_Fro+Z|u?1`0LgT6D0I9~qkzfZj99anxkZL-z6Y8KB469Z#1L+OeqGrO@Gt^0h
+za0fIVT?KYP<KZ22b%0FsK~<=sAH-Tuh=Za)y76cxC<;Jn0VsYE90iR>XcGmHV235P
+z!`CF54%veeoOr`g9bk0q28jc+=Uq^Gpjj>eS|$dx=p2r0_*AOtm?6!JVo-1cgT5MQ
+z;Y}d^3B-?pcnYYD7_AEi%mJhAfx+4&12;+w3JOSSl(x6GQ>Rf1ZI<sRr&$h6bT27x
+wmcu$Gz|Mv)DIF6awsLcG;~woB4mt+_00={mDm0%|xc~qF07*qoM6N<$g866V(*OVf
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/bitmaps_png/png/pin_pointer_48.png b/resources/bitmaps_png/png/pin_pointer_48.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..060d756f6e704f83f82e35558ca14945713b9a72
+GIT binary patch
+literal 786
+zcmV+t1MU2YP)<h;3K|Lk000e1NJLTq001xm001xu1^@s6R|5Hm0008nNkl<ZXx{Ca
+zO=uHA6o6N)2Ngx7waF%^U=>vKqGIbQ@x1xD>%m4{NIY0k^dd65#Xkg51o2=Lj2^6_
+zC<IauhGu7D!PJX*(35&m1P}gP?fTxD?M~9#D%lB>G7Ar~vy=DUH}mGrpW--<(#fJo
+z00|%gf>o&N`eIGf29n8S21IXBGKoZ@A9c0`01Wnl!3hv2NCCaIbUM9(D*(0<7<(18
+z^DIOx7VF{$fMMeq%jI%Tu~>9UrBX|RI#3q_($5W`9<Qz;G#u1}x|m+b@C493L)dyj
+zJ*bNT&?P`e1Avmfv*heT8vqKPJ@n<j0N_vYe@%J$d_FJ$)HO?Ljn7X2g*XdUQr)8(
+z))A0XszDEiOuDrrLP$02L2&pZh%;U6iHJetLJneul)EB^eP?FJ8|0U2(i6e~sKmP3
+z<me}mo6zbPR6_5=?;q^<uxalX1|VeGyTGYQ#=+~+%he@p#WiQgd!hU}Q|Ig2^VTXM
+z0HB5MF^)Zg!UccIYfB@<+JxbS@4c5sm%;b9elO4=F#w=7J*T2(bsLt23Ec_rU+U#=
+zLgy+yZe5ceVqm|4)KJ!)e)hia<U?o6vD;4J$!PnsQ1?Z;oOQ_0M)YaJm@w%X7tE*}
+zo@=0M*T&j653DBRD;VS7=L8^@E)>AD5F(ZBuA`>4!wVtE{jXJ0?iMnH>Hv5BmbM>z
+zgBUYWba-r|GBUErAH?>%sX=U5M}-)~^#MESJ4SC{24XArkaDOwjjku<mBLJ9FbiL4
+zisjF+4!VUC8HCdVc>mcjkr{Mf$1WuzhIL%n4Nb(f4}g;&{^EQsO01ahJ2G5O1IPgM
+zNY-6Wn^q<~{9?1*k;xrd3jiIzsh8(M5`aGd_rqOH(+0T#;L$ga<MnJdI|YzRrFL@z
+zz{>}`gy40-0rHaT1qTXV1Mz@p%M}yb6BtfGUGibr%+&JonpFZwfO!J&8;7+Z#uFoS
+QasU7T07*qoM6N<$f<BIGtpET3
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/bitmaps_png/png/pin_pointer_64.png b/resources/bitmaps_png/png/pin_pointer_64.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef58c5cb966e1d63a6dd4951b08c7ecad1e24910
+GIT binary patch
+literal 1030
+zcmV+h1o``kP)<h;3K|Lk000e1NJLTq002M$002M;1^@s6s%dfF000BcNkl<Zc-rlo
+zO-vI(6vr3*OvGpq0=rwHK@LWV7mau_222_P6r?sWMm|btjUGH`@C0UdgNX5jF&-c!
+zL?d7^QSqR7u)@xQt)A5A0rjHMi^PLQP=WDnZDqTFZPD&W8IpfEw9|d>H}gJrXO<y^
+zFw0pC1wa8%02BZPKmq8Z($dm3<>loi4u|7RMMXt>vIN)gz%_Q73P5FLWf2(n3Pf~N
+zuib9XG#o%xRn=B7=Bv)mN90Ecr5g$Wmg9YcoDT`E-(VO3uh+W@jF^lVQ(Ie0g25me
+zA0JPe1_lPS5c&-R02kk(Hm0kqi|FxJS68P7@X{~<Wo2c%)Bt*VdUOHc@p#k#-cSG(
+z00lq+{8s=<s|i0mto(Qky;lS1?(WtFfZOd>_W?gNHoZ{V<$nSYc0S>zq@|@r7XVJD
+zGnOsW)z#H31wcb!@#K)kA?W}o;48d<pTqwN&?M+BC(3tOQSxp<{*5V_1Z|>J1dfh@
+zNDNKzqI`-$Bt2ySaH7-zj(v~Ad9?<!F5vZ+2fz!G3!Irv(D{fSFv!2svH)_?$o6oI
+ztDTzV5Wb=00vj65gqUBee2*8U=5S7kg1`z=t7QRjBEF+>=o>iiSZrW6^5=rX0nM06
+zu5~!iasXg<3+63p5g&<_;W^~b;sohk)HsCCTMhuk{%H*W9F-f8d<aTmFjN8sd<kYh
+z<IiWJTpvAF`lyu1hzgqe&h2ezCW=Z9A2TNaPLO-mPVj<!d~TLQy?{0`_Nzi6gB9>}
+zyvee@W6*q!5EwQbmCTU5Z*KPSwFMlRiL3%8<`bzFn?;HIoS8LOD-1LKNNuDIN&DwY
+zqkMG%N2YTw4y{WW0NN0MX6VFULjXyAnh=<=bO<QzY}`o@Nge7W2=Ls|`2&BjToPQU
+z46>qpG*%hRZ5zqfmO%i}X3<7SzNKx1pwT(F*uXr5Irz>K?HC?CwpkMZ8r>G^{xq#H
+z%;-&47`5|lflW#)oP*>-Xp+vtXP@WCxP&ZyGsFtAbICVDA|7IVz7>|g9S(PPQwajN
+ztxk-Ve;~plyc?FY9EandAa|ThsRtsO@>dK_UIsl2Is5x|`L*%@1eSbbe*4o6bYFn(
+z3($Q5x-YOSLxAoMQvehI1wa8T;h0=!XQwUzOmj@m<#MeC1EwOz)YR0FKp>FRgOWa<
+z&pZbu!>iz)kw;~r=DQ6A0C^xE4EbUZfQJmjq!FW!%fl?}QDRYN=dYXMxI9t4Fabst
+z1B|9*zAyo5gjH7<k4^NI847>`pa3WU3Sb%Q7tl3dqpi?mCIA2c07*qoM6N<$g7R~}
+A{Qv*}
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/bitmaps_png/png/pin_pointer_dark_16.png b/resources/bitmaps_png/png/pin_pointer_dark_16.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..39f2bc05a306a5dcd001eec0ca0fc788490456ab
+GIT binary patch
+literal 334
+zcmV-U0kQsxP)<h;3K|Lk000e1NJLTq000mG000mO1^@s6AM^iV0003MNkl<ZILl-B
+z|NlP&B^a;d{j2vS9$vbogpRLXy~;z-fJ-MXw4XbA_QUag$KIji%O@|rdvNi#5q<-X
+zU$`CMAMoGG$_fK_G`0V`f8|aYh5-++-qyN*>25g)Uq5sGO>kfkRs*K>Px%j2v+cp<
+zJAq)0zN<bc2CVp)TeRhM$<2#*D@iiIZ`nIN|CJwJ`mcOHC1B-;UH&UR>;#(1c<K1X
+zI{|+FSPf`zYy%lk4)%iIiVrgbR=h6&YHSHu{@%fV#rvlLt3Ir4-16i@KxixxE<iV6
+z<@;wO8Q{O_oi5l5D?UsG;ypn2c9OgRB7in4fC8~#6B&U>m1rb6AvJekPe{o4;)#oG
+g6eVSfGZV2G0IgA;_<D)6Hvj+t07*qoM6N<$f|=csQ~&?~
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/bitmaps_png/png/pin_pointer_dark_24.png b/resources/bitmaps_png/png/pin_pointer_dark_24.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..ddc80bc9efc771224a1df64655b4fff7e9f83126
+GIT binary patch
+literal 466
+zcmV;@0WJQCP)<h;3K|Lk000e1NJLTq000;O000;W1^@s6;CDUv0004*Nkl<ZNXKLN
+z|NlP&EiuEOvEc5RyZm=9-7&_8A6&d`1X4$`1@|xAx4(Pw&bND)@BSx*f$F~AyLiu*
+zL<{aNJFtEKpQwna|Ag?t9S8p0zjAjeNfrQIwrTCsHUF)wtO#O|I*@w27NCbWP{Y9u
+z%hwZS0Z1K4JxCwO9PB}I`R-iwuswb76j2s{)WP(C%z+!~zw)EI---`&{8xTh7qRkv
+z?XmNBtf=M#zm@Ns{8xPV@4xc>Ga!8ti2nld^?>#71t^Y#fK~4eKn4O`KhtyDe|F!^
+z&$xgV+5yFW1gv;JnQ{wOzApw@5W4CeKhOtTfb6e6OFyat>2v<eKl}n(d^dLOyRXH|
+zt`TLy{%!mI-@kI_>Afp=SKYgOFBZiDzZLH{1KD5vR(({VngxL?-s{7HD0J0-w$N3N
+zIRjU{w+D*-q)HHhQ_za{jWmm7<YWpobT&Adu6|!b)nrPSj7Ha@g64%Cw&EI83`a*s
+z<1MN|^5hlQzzT$v3g_<CyEbH1nV>3>P?dT6_HDkwS?QCD0qu?W+^Z1KL;wH)07*qo
+IM6N<$g8Uxkp#T5?
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/bitmaps_png/png/pin_pointer_dark_32.png b/resources/bitmaps_png/png/pin_pointer_dark_32.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a43dd2ea7fee1c8fe8fab778ddbd8f1b207d82d
+GIT binary patch
+literal 573
+zcmV-D0>b@?P)<h;3K|Lk000e1NJLTq001BW001Be1^@s6b9#F800066Nkl<ZSi@uZ
+z|NlS3Kw^eb2au_e>E7jgdUr3~bs-ktxpK$)>eZ_}6g%MYvB#YEF5f)}#Q#afcQ4&}
+zb@%dJ6N(&g|MHzYkYW3_?)^V!+8m<siUrGI4mn7X1Aso50Wv5pIqkodl@&?&%Bjmh
+z2i$u@kpu2sxi^zs2V6dR2^0eFhK>X7UAemoqyY{806CyIzldZ9+`4cR<bZz=bMCzX
+z;+VnXfY4R{*#ee-to2{<;WiNe0^%orD?ZHhU;b8>=276i^n)PK!t+4<9|JG{@Wy}D
+zJ6)POz;F5c#SjbMU-eu0-Y#wCe^&ohpSAo}yx$BG2ZqE2Pzce)0f8$%sX=}F5ft2^
+zt3HeRulShdx9XF+=eGasAV+~6vGPM@z^V_%TTVP)d-Ci9>Ny}_<;O^{1<OCI1PK7y
+zJE0DG0rWL9FkNiG7Bz9z)2WjPVGamb@nIFz0XyjG0H38FRiTD{@LTpp925mW$7F({
+z0Gt+9e7Fd9;4&IT0XPvt6B`g;3taWy9+cn$SG>~!@^?cM;ayOApjj>mT=ZECXwf;W
+z*>J_jr@&ldNb{l?8r;=Dd=rR&0`VjNmG7s3%81drV89$O+8!8`O)^-cbT5gG(v=HW
+zP^VD}X_nvHPiC|HCB@BhSjPm|+0Z4aV{-Y9)r*TSxJUbjgU$f}aO1T^u;}<g00000
+LNkvXXu0mjfOJWV(
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/bitmaps_png/png/pin_pointer_dark_48.png b/resources/bitmaps_png/png/pin_pointer_dark_48.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..2bae5318b8f675cad0042abe6e4b1c0291d34203
+GIT binary patch
+literal 818
+zcmV-21I_%2P)<h;3K|Lk000e1NJLTq001xm001xu1^@s6R|5Hm0008{Nkl<ZXx{Ca
+zOK1~e5P+lBgNmY{=-mg1=tadgr`ChuBfFbJPFAp03(|vvVnIvjQM{<2(t~)YP4=N!
+zA9$%?pz-EbXkreUY!Vf;)TaAylB@pC#O@<YLzV1?P1(bc?C#IZeE&Z)|0_T#4Yaca
+zd;lN72XI!QEX!+)sce^$R{9I6+(0u@(=k)%M4c@G$YpZ7!02>7txzYWkXGbuI=j<V
+z0PLlFD*wT0=dBQlM54nr01O-5SaLE+qt~N!c<4q`f;y6uQzit2lWPDNueu>L91I2>
+z5!9vYMH{XGVAAP^u=kt-KwZWNfDIp@tpT7+9&J>!^C{)A+W=@ow}-y`7eMi2uIFD%
+z-u>J690NdIjqIRLD-&R3gsx`!a**Y<L6#>&98b=L;-!6U5kjn>_OSx_3PSC|31pfP
+z)gDhKad(1tfb(NZIc}3*Fe+C)2f&KzU7Mpn7=b)wMRJqji3raX>vu-fdOZUW612nM
+z)NjK%fjo#v-_}_hGV$tm`1aNUQ92nTTRZ^(&cqDIMDh$?uBw5(`o2Cal=onG;q$Sv
+z*$vR<lbI9hWv>8~3;=0if33%PatKCZ?(cgw6Ok(07TcaT+VZLfzcNbiQ?)qwe4Y-!
+zo}<^Iw^~<)m=`}cTEapztC9AyJ}0zj4NN2#mP_<AqjKx!f#c()O%~(jWdUMjz*7MB
+z5MtsB2k;#yk%MLkk#s0t-s;H^TAaMbEj>7)Coxu{Q!#CKM51f-B!<cCvstawOP)w#
+zOjv6f1sTN(WNmmts_w9tQEo!r?3sy-6SO<FSe^xWgcBLa6Zl`Po5%$1blWZ^I8nXg
+z*$oZHt7pN<FAbcR;d{5|cVxJn4ol@ONZ5<GoQ4%>e^{vO^><|cj;slQw%^qI=R!V!
+z%K$Ao+)XKc?v21qq0>BGpK|PY{oR|SIRcr&5!V3l@&PX)+`8ZZdGG242MS&TxdG9V
+wE2g@UfN*l`k`KaWsh;<*S$zN>V1)qu0ZD5xW1LVA8~^|S07*qoM6N<$f)o0EssI20
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/bitmaps_png/png/pin_pointer_dark_64.png b/resources/bitmaps_png/png/pin_pointer_dark_64.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..cda565e48a701ae10cec22b59d93027a0c46614e
+GIT binary patch
+literal 1057
+zcmV++1m63JP)<h;3K|Lk000e1NJLTq002M$002M;1^@s6s%dfF000B%Nkl<Zc-rlo
+zTSydP6vwqYR1{WFQ7_d)l=M<0EEQr>5H!16Erj%tVo?c2MLk7GH+_i8P@$*5a=)1&
+z^3p?>hgM6;Y&G27vCGbkirvuGnN>*(bvm=IIy1ViTD!BO-@_l#oo_kk=lRZM=9@T4
+zlHz8v;xGUV00Y1PFaQi7I`VqG^SK6Ycaw*`$a%QjNQw9G$9OltC8hv0F-=LloBIHg
+zqNOGmXK!U%6LbgQb$i!?LEX`Genh+jY?!4h0N%|$)5rNiac(X{Hvmqjb1oRsGh|GC
+zRh^V|B1=j;oE9<VT*=W!0jV1RFXP>;G^XHofn+k7BCfjEP6YtAQ8xgri`}XOkasgL
+zDgbI6HOdI!FaQhy1Hb_OD*(CGgfFj@zkEDF4gR78kbf&bDgd0SD!~6y+5{b<M{bw@
+z5rFLc<eQRmx;!cXKGlB=XG>pmWAiEu0B?cN$syiMiKzrB7Me-X4f26{Ks-STPb{Q(
+z+)^Seot8<^jQmO9=o^p}Mm~UXE;~E)v}HH|1SMpEW4|Zhyh8qRqO5(f;Q>In+rXiL
+z$vHnL3njitc1Uv!3&2cwZ3^yjrDFpG5-B+s*l2%3@_lK6d>ujgF9mag7Q{8<0-*e5
+z8fShHNFYKj+(&n>G$Zk?W=)S7`PLc^073gVjQVdPe_FT<zu(@u9HOIDvo^<Y04$Vn
+zUhRZXrLGF%At-ybatVab?%L?KMMIxikZ@GBmJ+`QN@P%HO53g%zxpc4s;F&=(Fj1I
+zU6s&C@#M(X5L3rUjKjB>WEk*!-$aw;*?W%IYlOhCN~Mud3U>`x1|&Qf!;$`>D3JI3
+zWU7S~`6Sbhow3ylLj+W)A^-`=!x2CVMPoS9x2NdG!s!ISu4!yeh1mi~wFQvSZ|E%`
+zx3d#Yf|QV_OoDK2x;hC8-;9?8$0&o)>>LSK25ofL3T+v*An}GV8zE9G(KbR5+SX7D
+z3DmwCu6d_jbKs$GjUfR*Q?oJPw5AmXJ%TQAuk~@~GPxDDk{yYVBQC?=g;DbW60!|F
+z48cHiaH_))=(&xSW*dGS4t93ElbQrcf2lGt8vcd|l*Mh3-K)bokHnuaGn}4QH$>FK
+zj+g>vEgzh91)Lomms$A+2>i^n(H%?ha{>HZ06!PN&jn`W7Qj!3F#rqz1Hb^La7?c7
+zPT|ZtCdV+$JTRhn$e8!l^$|ZPnR_)ib`DAgdIlH&RM(@jE-qbH04=W1>%fpMoz4lr
+z1RLUYKQ7NR{C0USM)kP7hbxYW<MPTECRm0|0T34={K7;g+rTE`S7tB(3;+Yb05AXy
+bU|jtLNC`<%DnNim00000NkvXXu0mjfLGsN9
+
+literal 0
+HcmV?d00001
+
+diff --git a/resources/bitmaps_png/sources/dark/pin_pointer.svg b/resources/bitmaps_png/sources/dark/pin_pointer.svg
+new file mode 100644
+index 00000000..265b8ceb
+--- /dev/null
++++ b/resources/bitmaps_png/sources/dark/pin_pointer.svg
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="UTF-8" standalone="no"?>
++<svg xmlns="http://www.w3.org/2000/svg" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" width="24" height="24" version="1.1" viewBox="0 0 24 24">
++  <metadata>
++    <rdf:RDF>
++      <cc:Work rdf:about="">
++        <dc:format>image/svg+xml</dc:format>
++        <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
++        <dc:title>pin_pointer</dc:title>
++        <cc:license rdf:resource="http://creativecommons.org/licenses/by-sa/4.0/"/>
++      </cc:Work>
++      <cc:License rdf:about="http://creativecommons.org/licenses/by-sa/4.0/">
++        <cc:permits rdf:resource="http://creativecommons.org/ns#Reproduction"/>
++        <cc:permits rdf:resource="http://creativecommons.org/ns#Distribution"/>
++        <cc:permits rdf:resource="http://creativecommons.org/ns#DerivativeWorks"/>
++        <cc:requires rdf:resource="http://creativecommons.org/ns#Notice"/>
++        <cc:requires rdf:resource="http://creativecommons.org/ns#Attribution"/>
++        <cc:requires rdf:resource="http://creativecommons.org/ns#ShareAlike"/>
++      </cc:License>
++    </rdf:RDF>
++  </metadata>
++  <!-- a chip with a highlighted pin: the pin the pointer is on -->
++  <rect x="10" y="3.5" width="11" height="17" rx="1.2" fill="#3a3a3a" stroke="#DED3DD" stroke-width="1.4"/>
++  <path d="M10 7.5H6M10 16.5H6M21 7.5h2M21 12h2M21 16.5h2" fill="none" stroke="#DED3DD" stroke-width="1.4" stroke-linecap="round"/>
++  <path d="M10 12H7.2" fill="none" stroke="#4fa8f0" stroke-width="1.8" stroke-linecap="round"/>
++  <circle cx="4.2" cy="12" r="3" fill="none" stroke="#4fa8f0" stroke-width="1.5"/>
++  <circle cx="4.2" cy="12" r="1.1" fill="#4fa8f0"/>
++</svg>
+diff --git a/resources/bitmaps_png/sources/light/pin_pointer.svg b/resources/bitmaps_png/sources/light/pin_pointer.svg
+new file mode 100644
+index 00000000..d13c8513
+--- /dev/null
++++ b/resources/bitmaps_png/sources/light/pin_pointer.svg
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="UTF-8" standalone="no"?>
++<svg xmlns="http://www.w3.org/2000/svg" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" width="24" height="24" version="1.1" viewBox="0 0 24 24">
++  <metadata>
++    <rdf:RDF>
++      <cc:Work rdf:about="">
++        <dc:format>image/svg+xml</dc:format>
++        <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
++        <dc:title>pin_pointer</dc:title>
++        <cc:license rdf:resource="http://creativecommons.org/licenses/by-sa/4.0/"/>
++      </cc:Work>
++      <cc:License rdf:about="http://creativecommons.org/licenses/by-sa/4.0/">
++        <cc:permits rdf:resource="http://creativecommons.org/ns#Reproduction"/>
++        <cc:permits rdf:resource="http://creativecommons.org/ns#Distribution"/>
++        <cc:permits rdf:resource="http://creativecommons.org/ns#DerivativeWorks"/>
++        <cc:requires rdf:resource="http://creativecommons.org/ns#Notice"/>
++        <cc:requires rdf:resource="http://creativecommons.org/ns#Attribution"/>
++        <cc:requires rdf:resource="http://creativecommons.org/ns#ShareAlike"/>
++      </cc:License>
++    </rdf:RDF>
++  </metadata>
++  <!-- a chip with a highlighted pin: the pin the pointer is on -->
++  <rect x="10" y="3.5" width="11" height="17" rx="1.2" fill="#ffffff" stroke="#4d4d4d" stroke-width="1.4"/>
++  <path d="M10 7.5H6M10 16.5H6M21 7.5h2M21 12h2M21 16.5h2" fill="none" stroke="#4d4d4d" stroke-width="1.4" stroke-linecap="round"/>
++  <path d="M10 12H7.2" fill="none" stroke="#1a81c4" stroke-width="1.8" stroke-linecap="round"/>
++  <circle cx="4.2" cy="12" r="3" fill="none" stroke="#1a81c4" stroke-width="1.5"/>
++  <circle cx="4.2" cy="12" r="1.1" fill="#1a81c4"/>
++</svg>

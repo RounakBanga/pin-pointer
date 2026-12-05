@@ -66,4 +66,3 @@ distribution KiCad, and it keeps its own settings if you point `KICAD_CONFIG_HOM
 * The first hover of a session loads the model (about 20 ms); later hovers take about 2 ms.
 * Suggestions for unnamed generic parts (shown as "Unnamed part") cannot be placed: no library symbol can be chosen.
 * A part that needs no rail (for example a clamp diode) is placed with its second pin open; ERC will list it until you wire it.
-* The panel uses a placeholder toolbar icon; proper SVG icons need the upstream icon pipeline.

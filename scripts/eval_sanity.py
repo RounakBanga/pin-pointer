@@ -58,8 +58,8 @@ def main():
         for fn in ev["pin_functions"]:
             b0_counts[fn][lbl] += 1
 
-    b0_top3 = {fn: [l for l, _ in cnt.most_common(3)] for fn, cnt in b0_counts.items()}
-    b1_top3 = {k: [l for l, _ in cnt.most_common(3)] for k, cnt in b1_counts.items()}
+    b0_top3 = {fn: [lbl for lbl, _ in cnt.most_common(3)] for fn, cnt in b0_counts.items()}
+    b1_top3 = {k: [lbl for lbl, _ in cnt.most_common(3)] for k, cnt in b1_counts.items()}
 
     # Evaluate on frozen test set (group-level)
     systems = ["B0", "B1", "S1", "S1+S2"]

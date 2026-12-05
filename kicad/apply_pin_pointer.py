@@ -26,6 +26,8 @@ NEW_FILES = {
 ENGINE_FILES = [p for p in sorted((HERE / "engine").glob("pp_*")) if p.suffix in (".h", ".cpp")]
 ENGINE_FILES.append(HERE / "engine/CMakeLists.txt")
 
+RESOURCE_FILES = sorted(p for p in (HERE / "kicad-src/resources").rglob("*") if p.is_file())
+
 changed = []
 
 
@@ -58,6 +60,24 @@ def main(root):
         copy(root, rel, src)
     for src in ENGINE_FILES:
         copy(root, f"eeschema/pin_pointer/engine/{src.name}", src)
+    for src in RESOURCE_FILES:                     # the toolbar/menu icon: SVG sources and rendered PNGs
+        copy(root, "resources/" + str(src.relative_to(HERE / "kicad-src/resources")), src)
+
+    # ---- icon registration (the PNGs are rendered with inkscape + pngcrush, see kicad/README.md) ----
+    edit(root, "resources/bitmaps_png/CMakeLists.txt", "    pin_pointer\n",
+         "    autoplace_fields\n", "    pin_pointer\n", count=1)
+    edit(root, "include/bitmaps/bitmaps_list.h", "    pin_pointer,",
+         "    autoplace_fields,\n", "    pin_pointer,\n")
+    path = root / "common/bitmap_info.cpp"
+    text = path.read_text()
+    if "BITMAPS::pin_pointer" not in text:
+        out = []
+        for line in text.splitlines(keepends=True):
+            out.append(line)
+            if "BITMAPS::autoplace_fields]" in line:
+                out.append(line.replace("autoplace_fields", "pin_pointer"))
+        path.write_text("".join(out))
+        changed.append("common/bitmap_info.cpp")
 
     # ---- settings --------------------------------------------------------------------------
     edit(root, "eeschema/eeschema_settings.h", "pin_pointer_show",
@@ -123,7 +143,7 @@ def main(root):
         .Scope( AS_GLOBAL )
         .FriendlyName( _( "Pin-Pointer" ) )
         .Tooltip( _( "Show/hide the Pin-Pointer panel" ) )
-        .Icon( BITMAPS::autoplace_fields ) );
+        .Icon( BITMAPS::pin_pointer ) );
 
 TOOL_ACTION SCH_ACTIONS::togglePinPointer( TOOL_ACTION_ARGS()
         .Name( "eeschema.PinPointer.toggle" )
@@ -131,7 +151,7 @@ TOOL_ACTION SCH_ACTIONS::togglePinPointer( TOOL_ACTION_ARGS()
         .DefaultHotkey( MD_CTRL + MD_SHIFT + 'P' )
         .FriendlyName( _( "Pin-Pointer Suggestions" ) )
         .Tooltip( _( "Turn Pin-Pointer pin suggestions on or off" ) )
-        .Icon( BITMAPS::autoplace_fields )
+        .Icon( BITMAPS::pin_pointer )
         .ToolbarState( TOOLBAR_STATE::TOGGLE ) );
 
 ''', where="before")

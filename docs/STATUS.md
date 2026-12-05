@@ -1,8 +1,24 @@
 # Pin-Pointer Status
 
-> Updated: 2026-11-30 · Branch: `main` / `feat/kicad-overlay-layer` · KiCad CLI: `10.0.8` · Session: `wayland` (XWayland for live hover) · Python: `3.14.4`
+> Updated: 2026-12-05 · Branch: `main` / `feat/kicad-overlay-layer` · Native build: KiCad master `699262b` (`kicad/PINNED_KICAD_SHA`) · Distro KiCad CLI: `10.0.8` · Python: `3.14.4`
 
-## Completed (All Gates G0–G3 + Live KiCad Overlay Passed)
+## Native Eeschema integration (current product)
+Pin-Pointer now lives inside Eeschema (`kicad/`, patch in `kicad/patches/`): dockable panel with an on/off switch,
+hover suggestions from KiCad's own connectivity (median 1.5 ms), ghost preview, one-key placement (`1`/`2`/`3`) as a single
+undoable commit, net-label fallback on crowded pins, light/dark toolbar icon. C++ engine in `kicad/engine/` reproduces the
+Python reference on all 265,188 train and validation queries. Details and every measurement: `docs/RESULTS.md`;
+usage: `docs/USER_GUIDE.md`; build: `scripts/build_kicad.sh`.
+
+**Open items**
+- Idle memory with the model loaded (probe written, needs the screen), stm32 zoom-in view and panel row click are not covered by the UI tests.
+- Label mode invents a net name even when the pin's net already has one (ERC warning `multiple_net_names`).
+- The Python parser reads the symbol's `Reference` property, KiCad the instance reference; three sampled designs disagree (documented in RESULTS.md, not changed because it would change the training data).
+- Frozen-test accuracy is 48.0 % Top-3; no retraining variant beat it by more than 0.5 point.
+- Not upstream: needs an assigned KiCad issue first (`docs/UPSTREAM_PROPOSAL.md` is a draft).
+- The machine this was built on has a failing RAM cell: random crashes there are not necessarily bugs.
+
+## Legacy overlay (still works, now the fallback for stock KiCad)
+Earlier milestones (gates G0–G3 and the overlay):
 - **P0–P1 (Gate G0–G1):** Pure-Python `.kicad_sch` S-expression parser (`91.3%` exact multi-pin net match vs `kicad-cli` over 10,000 schematics; the earlier `95.9%` was a 30-file spot check), two-stage ML pipeline (Stage 1 backoff + Stage 2 LightGBM LambdaRank + `all-MiniLM-L6-v2` hints), datasheet rules, and omission detector.
 - **P2–P3:** KiCad 10 spikes E1–E6 documented in `docs/KICAD_SPIKES.md`; quality filters (`configs/suggest_filters.yaml`) + role diversity + frozen test-set evaluation (`42,905` events) in `docs/RESULTS.md`.
 - **P4 (Gate G2):** Safe `.kicad_sch` write-back (`src/pinpointer/kicad/writer.py`) with `.pinpointer.bak.<ts>` backups, persistent undo tracking, atomic writes, collision checks, `kicad-cli` netlist verification across synthetic + 10 real schematics, and byte-identical `Ctrl+Z` undo.
@@ -10,7 +26,7 @@
 - **Live ML Hover Layer over Real KiCad (`src/pinpointer/desktop/live.py`, `src/pinpointer/kicad/live_sync.py`):**
   - Registers real KiCad Eeschema canvas grabs against `kicad-cli` SVG renders to map pointer coordinates to schematic millimetres across pan/zoom, hit-tests anchor-chip pins, and pops a non-focus-stealing 3-row suggestion card over KiCad.
   - Supports `--apply-mode paste` (default: validated bare-forms KiCad clipboard snippet + `Ctrl+V` into KiCad) and `--apply-mode file` (atomic `.kicad_sch` write + AT-SPI `File -> Revert` with unsaved-edits guard), plus `--rail/--no-rail` and headless auto-quit when KiCad closes.
-  - Verified: `ruff check src tests` clean; **48/48** pytest tests passing across unit, API, fuzz, SVG hotspot, live-sync, clipboard, and KiCad write-back suites.
+  - Verified: `ruff check src tests` clean; **59** pytest tests (was 48) passing across unit, API, fuzz, SVG hotspot, live-sync, clipboard, and KiCad write-back suites.
 
 ## Resume / Launch Command
 ```bash
