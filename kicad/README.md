@@ -65,7 +65,7 @@ plan in the repository history.
 | Placement in the real editor | `tests/e2e/place_matrix.py`, `erc_sweep.py` | 96 of 120 placed, 10 deliberate refusals, undo 12/12 |
 | Live facts versus the Python reference | `tests/e2e/dump_sweep.py` | 9,910 pins on 327 real designs: top-3 identical on all |
 | Top-3 parity on the demo sheets, latency | `tests/e2e/top3_parity.py` | 163 of 163 comparable pins equal; warm median 1.5 ms |
-| Idle CPU and memory | `tests/e2e/idle_probe.py` | 0.0 % CPU idle off and on; pin-hover phase not yet measured |
+| Idle CPU and memory | `tests/e2e/idle_probe.py` | 0.0 % idle off and on; +10 MiB, 35 ms model load |
 
 ## Toolbar icon
 `kicad-src/resources/bitmaps_png/sources/{light,dark}/pin_pointer.svg` are the sources (CC-BY-SA, drawn for this project);

@@ -10,7 +10,7 @@ Python reference on all 265,188 train and validation queries. Details and every 
 usage: `docs/USER_GUIDE.md`; build: `scripts/build_kicad.sh`.
 
 **Open items**
-- Idle memory with the model loaded (probe written, needs the screen), stm32 zoom-in view and panel row click are not covered by the UI tests.
+- Panel row click is implemented but not covered by the UI tests (the pointer driver cannot send clicks).
 - Label mode invents a net name even when the pin's net already has one (ERC warning `multiple_net_names`).
 - The Python parser reads the symbol's `Reference` property, KiCad the instance reference; three sampled designs disagree (documented in RESULTS.md, not changed because it would change the training data).
 - Frozen-test accuracy is 48.0 % Top-3; no retraining variant beat it by more than 0.5 point.

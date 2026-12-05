@@ -138,10 +138,27 @@ KiCad's connectivity is more complete than the parser's. Latency from pointer to
 p95 2.20 ms, max 6.20 ms (178 hovers); first hover of a sheet 1.4-14.4 ms (model load included). Ghost preview alone:
 median 1.2-1.3 ms, p95 1.7 ms.
 
-**Idle cost** (`idle_probe.py`): with the feature off the editor uses 0.0 % CPU idle and 0.4-0.5 % of one core while the
-pointer sweeps the canvas (the selection tool's hover hook); with the feature on and no pin under the pointer, 0.0 % idle
-and 0.9-1.2 % while sweeping. The probe's phase that hovers real pins (model load, RSS growth) was fixed but could not be
-re-run after the machine crashed; whole-editor RSS is 1.6 GiB at start-up, of which Pin-Pointer's share is unmeasured.
+**Idle cost** (`idle_probe.py`, 177 pins in view of the esp32 sheet, one editor process; CPU is a share of one core):
+
+| phase | CPU | RSS |
+|---|---|---|
+| feature off, pointer still | 0.03 % | 1,617 MiB (whole editor at start-up) |
+| feature off, pointer sweeping over empty canvas | 2.7 % | 1,618 MiB |
+| feature on, pointer still (model not loaded) | 0.0 % | 1,628 MiB |
+| feature on, sweeping | 4.0 % | 1,628 MiB |
+| feature on, hovering real pins about 10 per second (model loads, queries run, ghost drawn) | 14.5 % | 1,628 MiB |
+| feature on again idle after that | 0.0 % | 1,628 MiB |
+| feature off again, hovering the same pins (KiCad's own rollover work) | 6.0 % | 1,628 MiB |
+
+Turning the feature on and loading the model grew the process by about 10 MiB; the model loaded in 35 ms; 45 suggestions
+took a median 1.5 ms (p95 1.8 ms, max 12.8 ms). Idle is free when off and when on; while the pointer is moving over pins
+the feature costs roughly 8 points of one core on top of KiCad's own hover handling.
+(The sweep numbers include the test driver's own pointer events.)
+
+**stm32 zoom-in view** (zoomed on the chip with the wheel): 130 pins identified, 2 co-located, 0 missed, 0 wrong. The
+earlier run had landed on empty canvas; this closes that gap. The two placement cases that failed in the harness
+(ams1117 U1 pin 13 rank 2 and pin 36 rank 1) both place correctly when repeated (connections kept, parts equal to the
+reference), so those were test-driver flakes.
 
 ## Sanitizer and fuzz runs of the native engine
 * Golden parity, 153,350 checks: 0 failures, also under AddressSanitizer + UBSan and under UBSan with libstdc++ debug mode.
