@@ -225,6 +225,11 @@ wxString PANEL_PIN_POINTER::FriendlyTitle( const PP_SUGGESTION& aSuggestion )
     {
         title = role + wxS( " " ) + familyName( family );
     }
+    else if( aSuggestion.partOrFamily.empty() || aSuggestion.partOrFamily == "~" )
+    {
+        // Many schematics leave generic parts unnamed: say so instead of showing a bare tilde.
+        title = _( "Unnamed part" ) + wxS( " (" ) + role.Lower() + wxS( ")" );
+    }
     else
     {
         title = family + wxS( " (" ) + role.Lower() + wxS( ")" );   // a specific IC / module part key

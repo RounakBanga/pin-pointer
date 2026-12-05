@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Render headless screenshots of PinPointerWindow for visual verification (§7.6)."""
 import os
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 from pathlib import Path
-from PySide6.QtCore import QPoint
+
 from PySide6.QtWidgets import QApplication
 
 from pinpointer.desktop.main_window import PinPointerWindow

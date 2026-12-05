@@ -90,7 +90,7 @@ Evaluated once on **42,905** frozen test hide-events across unseen repository gr
 | **S1+S2** | Stage 1 + Stage 2 LightGBM + rules | 27.4% (25.1%–29.6%) | 48.0% (45.0%–50.7%) |
 
 - **Stage 1 Shortlist Recall@20:** `80.2%`
-- **Parser Cross-Validation:** `95.9%` exact multi-pin net match against `kicad-cli sch export netlist` across 30 real schematics.
+- **Parser Cross-Validation:** `91.3%` of KiCad's multi-pin nets (and `93.6%` of anchor-chip pins' neighbour sets) are reproduced exactly by the pure-Python parser, measured against `kicad-cli sch export netlist` over 10,000 real schematics (see `docs/RESULTS.md`). The native Eeschema integration uses KiCad's own connectivity instead.
 
 ---
 

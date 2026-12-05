@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hover_matrix  # noqa: E402
 import hover_sweep as hs  # noqa: E402
 import mutter_input as mi  # noqa: E402
+
 from pinpointer.kicad.writer import apply_suggestion  # noqa: E402
 from pinpointer.parse.kicad_parser import parse_schematic  # noqa: E402
 
@@ -120,6 +121,25 @@ def kicad_roundtrip(path):
     return path.read_text()
 
 
+def erc_counts(path):
+    """ERC violation counts by type, from kicad-cli."""
+    out = Path(path).with_suffix(".erc.json")
+    subprocess.run(["kicad-cli", "sch", "erc", "--format", "json", "--severity-all", "-o", str(out), str(path)],
+                   capture_output=True, text=True, timeout=120)
+    data = json.loads(out.read_text())
+    counts = {}
+    for sh in data.get("sheets", []):
+        for v in sh.get("violations", []):
+            counts[v.get("type", "?")] = counts.get(v.get("type", "?"), 0) + 1
+    return counts
+
+
+def erc_delta(before, after):
+    """Violation types that got worse after the placement (type -> increase); empty means ERC-neutral."""
+    b, a = erc_counts(before), erc_counts(after)
+    return {k: a[k] - b.get(k, 0) for k in a if a[k] > b.get(k, 0)}
+
+
 def run(sheet, chip_ref, pin_number, rank, undo=False, shot=False):
     WORKDIR.mkdir(parents=True, exist_ok=True)
     live_dir, ref_dir = WORKDIR / "live", WORKDIR / "ref"
@@ -161,7 +181,15 @@ def run(sheet, chip_ref, pin_number, rank, undo=False, shot=False):
         mi.move(s, *hover_matrix.CENTRE)
         mi.key(s, "Control_L+Home")
         time.sleep(1.5)
-        mapping = hs.exact_mapping(s, str(LOG), hover_matrix.CANVAS, out=lambda *a: None)
+        mapping = None
+        for _attempt in range(3):          # the mapping reads `motion` traces; a slow start can miss them
+            mapping = hs.exact_mapping(s, str(LOG), hover_matrix.CANVAS, out=lambda *a: None)
+            if mapping:
+                break
+            time.sleep(2)
+        if not mapping:
+            result["error"] = "no screen-to-sheet mapping"
+            return result
         ax, bx, ay, by = mapping
         x, y = round(ax * pin.x + bx), round(ay * pin.y + by)
         hs.hover(s, str(LOG), x, y, wait=0.5, park=(hover_matrix.CANVAS[0] + 1, hover_matrix.CANVAS[1] + 1))
@@ -191,6 +219,8 @@ def run(sheet, chip_ref, pin_number, rank, undo=False, shot=False):
             b, a_ = by_pin(pre[-1].group(6)), by_pin(post[-1].group(6))
             lost = {k: [x for x in v if x not in a_.get(k, [])] for k, v in b.items()}
             lost = {k: v for k, v in lost.items() if v}
+            result["kicad_changed_pins"] = {k: [b.get(k, []), a_.get(k, [])] for k in sorted(set(b) | set(a_))
+                                            if b.get(k, []) != a_.get(k, [])}
             result["kicad_lost_attachments"] = lost
             result["kicad_pin_gained"] = [x for x in a_.get(pre[-1].group(2), []) if x not in b.get(pre[-1].group(2), [])]
             result["kicad_keeps_connections"] = not lost
@@ -216,6 +246,15 @@ def run(sheet, chip_ref, pin_number, rank, undo=False, shot=False):
         time.sleep(1)
 
     saved = live.read_text()
+    keep = WORKDIR.parent / "p6_saved"                 # kept for later analysis (ERC with the matching kicad-cli)
+    keep.mkdir(exist_ok=True)
+    if not undo and result.get("placed"):
+        (keep / f"{Path(sheet).stem}__{chip_ref}_{pin_number}_r{rank}.kicad_sch").write_text(saved)
+        base_copy = keep / f"{Path(sheet).stem}__base.kicad_sch"
+        if not base_copy.exists():
+            base_copy.write_text((WORKDIR / "base" / Path(sheet).name).read_text())
+    # ERC runs offline (erc_sweep.py) with a kicad-cli of the same version as the editor: the distribution's 10.x CLI
+    # cannot read files saved by KiCad master.
     if undo:
         a, b = signature(baseline, "o"), signature(saved, "s")
         result["undo_restores_original"] = a == b

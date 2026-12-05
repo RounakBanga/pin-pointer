@@ -36,6 +36,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <fstream>
+
+#include <nlohmann/json.hpp>
 
 #include <wx/filename.h>
 #include <wx/log.h>
@@ -69,6 +72,8 @@ PIN_POINTER_CONTROLLER::PIN_POINTER_CONTROLLER( SCH_EDIT_FRAME* aFrame, PANEL_PI
     m_frame->Bind( EVT_PIN_POINTER_ENABLE, &PIN_POINTER_CONTROLLER::onEnableEvent, this );
     m_frame->Bind( EVT_PIN_POINTER_ACCEPT, &PIN_POINTER_CONTROLLER::onAcceptEvent, this );
     m_frame->Bind( EVT_PIN_POINTER_PREVIEW, &PIN_POINTER_CONTROLLER::onPreviewEvent, this );
+
+    startDumpIfRequested();
 }
 
 
@@ -77,6 +82,107 @@ PIN_POINTER_CONTROLLER::~PIN_POINTER_CONTROLLER()
     m_frame->Unbind( EVT_PIN_POINTER_ENABLE, &PIN_POINTER_CONTROLLER::onEnableEvent, this );
     m_frame->Unbind( EVT_PIN_POINTER_ACCEPT, &PIN_POINTER_CONTROLLER::onAcceptEvent, this );
     m_frame->Unbind( EVT_PIN_POINTER_PREVIEW, &PIN_POINTER_CONTROLLER::onPreviewEvent, this );
+}
+
+
+void PIN_POINTER_CONTROLLER::startDumpIfRequested()
+{
+    if( !wxGetEnv( wxS( "KICAD_PINPOINTER_DUMP" ), &m_dumpPath ) || m_dumpPath.IsEmpty() )
+        return;
+
+    m_dumpTimer = std::make_unique<wxTimer>( this );
+    Bind( wxEVT_TIMER, &PIN_POINTER_CONTROLLER::onDumpTimer, this, m_dumpTimer->GetId() );
+    m_dumpTimer->Start( 1500 );
+}
+
+
+void PIN_POINTER_CONTROLLER::onDumpTimer( wxTimerEvent& )
+{
+    ++m_dumpTicks;
+    SCH_SCREEN* screen = m_frame->GetScreen();
+    const bool  loaded = screen && !screen->Items().OfType( SCH_SYMBOL_T ).empty();
+
+    // Wait one more tick after the symbols appear so connectivity is settled; give up on a sheet that never loads.
+    if( loaded && m_dumpSheetSeen )
+    {
+        m_dumpTimer->Stop();
+        runDump();
+        m_frame->Close( true );
+    }
+    else if( loaded )
+    {
+        m_dumpSheetSeen = true;
+    }
+    else if( m_dumpTicks > 40 )
+    {
+        m_dumpTimer->Stop();
+        m_frame->Close( true );
+    }
+}
+
+
+void PIN_POINTER_CONTROLLER::runDump()
+{
+    using json = nlohmann::json;
+
+    if( !EnsureModel() )
+        return;
+
+    SCH_SCREEN*           screen = m_frame->GetScreen();
+    const SCH_SHEET_PATH& sheet = m_frame->GetCurrentSheet();
+    const wxString        file = wxFileName( screen->GetFileName() ).GetFullName();
+
+    PIN_POINTER_QUERY_BUILDER builder( m_frame->Schematic(), m_model->anchors, file );
+    std::ofstream             out( m_dumpPath.ToStdString(), std::ios::app );
+
+    for( SCH_ITEM* item : screen->Items().OfType( SCH_SYMBOL_T ) )
+    {
+        SCH_SYMBOL* symbol = static_cast<SCH_SYMBOL*>( item );
+
+        for( SCH_PIN* pin : symbol->GetPins( &sheet ) )
+        {
+            std::optional<PP_QUERY> query = builder.Build( *pin, sheet );
+
+            if( !query )
+                continue;
+
+            PP_RESULT result = m_engine->Suggest( *query );
+            json      line;
+            line["file"] = file.ToStdString();
+            line["chip_ref"] = query->chipRef;
+            line["chip_key"] = query->chipKey;
+            line["pin_number"] = pin->GetShownNumber().ToStdString();
+            line["pin_key"] = query->pinKey;
+            line["board"] = query->boardParts.size();
+            line["abstain"] = result.abstain;
+
+            json attach = json::object();
+
+            for( const auto& [pinKey, labels] : query->attachmentsByPin )
+            {
+                std::vector<std::string> sorted = labels;
+                std::sort( sorted.begin(), sorted.end() );
+                attach[pinKey] = sorted;
+            }
+
+            line["attach"] = attach;
+
+            json top = json::array();
+
+            for( const PP_SUGGESTION& s : result.top3 )
+                top.push_back( s.cand.label );
+
+            line["top"] = top;
+
+            json flags = json::array();
+
+            for( const PP_FLAG& flag : result.flags )
+                flags.push_back( flag.pin + ":" + flag.expected );
+
+            line["flags"] = flags;
+            out << line.dump() << "\n";
+        }
+    }
 }
 
 

@@ -28,6 +28,7 @@
 
 #include <wx/event.h>
 #include <wx/string.h>
+#include <wx/timer.h>
 
 #include <memory>
 
@@ -107,6 +108,13 @@ private:
 
     void clearGhost();
 
+    /// Diagnostics: with KICAD_PINPOINTER_DUMP=<file> set, the facts and suggestions for every anchor-chip pin of the
+    /// loaded sheet are appended to <file> as one JSON line per pin, then the editor closes.  Used by the sweeps
+    /// that compare KiCad's connectivity with the Python reference over thousands of real schematics.
+    void startDumpIfRequested();
+    void onDumpTimer( wxTimerEvent& aEvent );
+    void runDump();
+
     SCH_EDIT_FRAME*    m_frame;
     PANEL_PIN_POINTER* m_panel;
     bool               m_enabled;
@@ -123,6 +131,11 @@ private:
     KIID      m_targetSymbol;          ///< the chip of the last hovered pin (the pin itself is found again by number)
     wxString  m_targetPinNumber;
     std::unique_ptr<PIN_POINTER_PLACEMENT> m_ghost;   ///< preview currently on the canvas
+
+    std::unique_ptr<wxTimer> m_dumpTimer;   ///< only exists in dump mode
+    wxString                 m_dumpPath;
+    int                      m_dumpTicks = 0;
+    bool                     m_dumpSheetSeen = false;
 };
 
 #endif // PIN_POINTER_CONTROLLER_H

@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hover_matrix  # noqa: E402
 import hover_sweep as hs  # noqa: E402
 import mutter_input as mi  # noqa: E402
+
 from pinpointer.normalize.anchors import AnchorRegistry  # noqa: E402
 from pinpointer.normalize.values import detect_family, is_stoplist, normalize_part_key  # noqa: E402
 from pinpointer.parse.kicad_parser import parse_schematic  # noqa: E402

@@ -16,6 +16,7 @@ import hover_matrix  # noqa: E402
 import hover_sweep as hs  # noqa: E402
 import mutter_input as mi  # noqa: E402
 import place_probe as pp  # noqa: E402
+
 from pinpointer.parse.kicad_parser import parse_schematic  # noqa: E402
 
 
@@ -49,7 +50,7 @@ def main(sheet, chip_ref, pin_number):
         x, y = round(ax * pin.x + bx), round(ay * pin.y + by)
         hs.hover(s, str(log), x, y, wait=0.6, park=(hover_matrix.CANVAS[0] + 1, hover_matrix.CANVAS[1] + 1))
         pp.screenshot(work / "1_hover.png")
-        ghosts = re.findall(r"ghost (\d): (.*) \(([\d.]+) ms\)", log.read_text(errors="replace"))
+        ghosts = re.findall(r"ghost (\d): (.*) \(([\d.]+) ms;", log.read_text(errors="replace"))
         print("ghost at hover:", ghosts[-1] if ghosts else None)
         # leave the pin for empty canvas: the suggestion and its ghost must stay
         hs.hover(s, str(log), hover_matrix.CANVAS[0] + 40, hover_matrix.CANVAS[1] + 40, wait=0.6)
@@ -67,7 +68,7 @@ def main(sheet, chip_ref, pin_number):
                 continue
             off = len(log.read_text(errors="replace"))
             hs.hover(s, str(log), px, py, wait=0.25, park=(cv[0] + 1, cv[1] + 1))
-            times += [float(m) for m in re.findall(r"ghost \d: .* \(([\d.]+) ms\)", log.read_text(errors="replace")[off:])]
+            times += [float(m) for m in re.findall(r"ghost \d: .* \(([\d.]+) ms;", log.read_text(errors="replace")[off:])]
         if times:
             times.sort()
             print(f"ghost ms over {len(times)} pins: median {times[len(times)//2]:.2f} p95 {times[int(0.95*(len(times)-1))]:.2f} max {times[-1]:.2f}")

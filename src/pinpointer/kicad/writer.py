@@ -92,11 +92,15 @@ def _snap_grid(val: float, grid: float = 1.27) -> float:
 def _next_free_ref(project_dir: Path, prefix: str) -> str:
     """Scan all .kicad_sch files in project_dir for the next free reference like R2."""
     used: set[int] = set()
-    pat = re.compile(rf'\(property\s+"Reference"\s+"{re.escape(prefix)}(\d+)"')
+    # KiCad 7+ keeps the real reference in the symbol's (instances ...) block; the Reference property can be stale
+    # ("R?"), so both are read.
+    pats = [re.compile(rf'\(property\s+"Reference"\s+"{re.escape(prefix)}(\d+)"'),
+            re.compile(rf'\(reference\s+"{re.escape(prefix)}(\d+)"')]
     for sch in project_dir.glob("*.kicad_sch"):
         text = sch.read_text(encoding="utf-8", errors="replace")
-        for m in pat.finditer(text):
-            used.add(int(m.group(1)))
+        for pat in pats:
+            for m in pat.finditer(text):
+                used.add(int(m.group(1)))
     n = 1
     while n in used:
         n += 1

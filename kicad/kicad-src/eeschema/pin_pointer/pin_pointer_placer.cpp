@@ -26,6 +26,7 @@
 #include <sch_commit.h>
 #include <sch_edit_frame.h>
 #include <sch_junction.h>
+#include <sch_label.h>
 #include <sch_line.h>
 #include <sch_pin.h>
 #include <sch_screen.h>
@@ -74,6 +75,7 @@ const std::map<std::string, FAMILY>& families()
         { "resistor",  { "Device", "R", "R", PART_SHAPE::VERTICAL_TWO_PIN, "Resistor_SMD:R_0603_1608Metric", "10k" } },
         { "capacitor", { "Device", "C", "C", PART_SHAPE::VERTICAL_TWO_PIN, "Capacitor_SMD:C_0603_1608Metric", "100nF" } },
         { "inductor",  { "Device", "L", "L", PART_SHAPE::VERTICAL_TWO_PIN, "", "10uH" } },
+        { "fuse",      { "Device", "Fuse", "F", PART_SHAPE::VERTICAL_TWO_PIN, "", "Fuse" } },
         { "ferrite",   { "Device", "L", "FB", PART_SHAPE::VERTICAL_TWO_PIN, "", "FB" } },
         { "led",       { "Device", "LED", "D", PART_SHAPE::VERTICAL_TWO_PIN, "LED_SMD:LED_0603_1608Metric", "LED" } },
         { "diode",     { "Device", "D", "D", PART_SHAPE::VERTICAL_TWO_PIN, "Diode_SMD:D_SOD-123", "1N4148" } },
@@ -582,6 +584,106 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
             break;
     }
 
+    // ---- no room for a wired connection: put the part in free space and join it to the pin by a net label ----
+    // (what a person does on a crowded chip).  Both ends carry the same local label; the wire stub on the part
+    // points away from its body.
+    bool     labelled = false;
+    wxString netName;
+    VECTOR2I stubEnd;
+    int      partSpin = SPIN_STYLE::RIGHT;
+
+    if( !found && nearPin )
+    {
+        const VECTOR2I stubDir = std::abs( nearOffset.x ) > std::abs( nearOffset.y )
+                                         ? VECTOR2I( nearOffset.x < 0 ? -1 : 1, 0 )
+                                         : VECTOR2I( 0, nearOffset.y < 0 ? -1 : 1 );
+        const int      stubLen = mm( 5.08 );
+
+        // One name per pin: the chip's pin name when it is unique on the chip, otherwise its number.
+        wxString pinName = aTarget.GetShownName();
+        int      sameName = 0;
+
+        for( SCH_PIN* pin : const_cast<SCH_SYMBOL*>( chip )->GetPins( &sheet ) )
+        {
+            if( pin->GetShownName() == pinName )
+                ++sameName;
+        }
+
+        wxString tail = ( sameName == 1 && !pinName.IsEmpty() && pinName != wxS( "~" ) ) ? pinName
+                                                                                           : aTarget.GetShownNumber();
+        tail.Replace( wxS( "~{" ), wxEmptyString );
+
+        for( size_t ii = 0; ii < tail.length(); ++ii )
+        {
+            if( !wxIsalnum( tail[ii] ) )
+                tail[ii] = '_';
+        }
+
+        netName = chip->GetRef( &sheet ) + wxS( "_" ) + tail;
+
+        const int    labelWidth = mm( 1.5 * netName.length() + 2.0 );
+        const double farDistances[] = { 12.7, 25.4, 38.1, 50.8, 76.2, 101.6 };
+        const double farOffsets[] = { 0.0, 12.7, -12.7, 25.4, -25.4, 38.1, -38.1, 50.8, -50.8, 76.2, -76.2 };
+
+        for( double dx : farDistances )
+        {
+            for( int side : { dir, -dir } )
+            {
+                for( double dy : farOffsets )
+                {
+                    PLACE_SPOT spot;
+                    spot.wired = VECTOR2I( snapToGrid( target.x + side * mm( dx ) ), snapToGrid( target.y + mm( dy ) ) );
+                    spot.origin = spot.wired - nearOffset;
+
+                    const VECTOR2I end = spot.wired + stubDir * stubLen;
+                    const int      spin = stubDir.x < 0 ? SPIN_STYLE::LEFT : SPIN_STYLE::RIGHT;
+                    BOX2I          labelBox( end + VECTOR2I( spin == SPIN_STYLE::LEFT ? -labelWidth : 0, -mm( 1.5 ) ),
+                                             VECTOR2I( labelWidth, mm( 3.0 ) ) );
+
+                    part->SetPosition( spot.origin );
+
+                    if( !areaIsFree( *screen, part->GetBodyAndPinsBoundingBox(), ROOM::CLEAN, nullptr ) )
+                        continue;
+
+                    if( !areaIsFree( *screen, wireBox( spot.wired, end ), ROOM::CLEAN, nullptr ) )
+                        continue;
+
+                    if( !areaIsFree( *screen, labelBox, ROOM::CLEAN, nullptr ) )
+                        continue;
+
+                    if( power )
+                    {
+                        power->SetPosition( spot.origin + farOffset + VECTOR2I( 0, railDrop ) );
+
+                        if( !areaIsFree( *screen, power->GetBoundingBox(), ROOM::CLEAN, nullptr )
+                            || !areaIsFree( *screen,
+                                            wireBox( spot.origin + farOffset,
+                                                     spot.origin + farOffset + VECTOR2I( 0, railDrop ) ),
+                                            ROOM::CLEAN, nullptr ) )
+                            continue;
+                    }
+
+                    // The label must not sit on the part's own free pin either.
+                    if( farPin && labelBox.Contains( spot.origin + farOffset ) )
+                        continue;
+
+                    chosen = spot;
+                    stubEnd = end;
+                    partSpin = spin;
+                    found = true;
+                    labelled = true;
+                    break;
+                }
+
+                if( found )
+                    break;
+            }
+
+            if( found )
+                break;
+        }
+    }
+
     if( !found )
         return fail( wxString::Format( _( "No free room next to %s.%s for this part." ),
                                        chip->GetRef( &sheet ), aTarget.GetShownNumber() ) );
@@ -604,7 +706,11 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
             segments.emplace_back( aFrom, aTo );
     };
 
-    if( nearPin )
+    if( nearPin && labelled )
+    {
+        addSegment( nearPin->GetPosition(), stubEnd );
+    }
+    else if( nearPin )
     {
         const VECTOR2I wiredPin = nearPin->GetPosition();
 
@@ -743,6 +849,21 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     for( auto& wire : wires )
         ordered.push_back( std::move( wire ) );
 
+    if( labelled )
+    {
+        // The same text on the chip pin and at the end of the part's stub joins them.
+        auto makeLabel = [&]( const VECTOR2I& aPos, int aSpin )
+        {
+            auto label = std::make_unique<SCH_LABEL>( aPos, netName );
+            label->SetSpinStyle( static_cast<SPIN_STYLE::SPIN>( aSpin ) );
+            label->SetParent( &m_frame->Schematic() );
+            return label;
+        };
+
+        ordered.push_back( makeLabel( stubEnd, partSpin ) );
+        ordered.push_back( makeLabel( target, dir < 0 ? SPIN_STYLE::LEFT : SPIN_STYLE::RIGHT ) );
+    }
+
     for( auto& junction : junctions )
         ordered.push_back( std::move( junction ) );
 
@@ -763,6 +884,9 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
 
     wxString chipRef = chip->GetRef( &sheet );
     plan->summary = wxString::Format( wxS( "%s (%s) %s %s.%s" ), ref, value, _( "on" ), chipRef, aTarget.GetShownNumber() );
+
+    if( labelled )
+        plan->summary += wxString::Format( wxS( " %s %s" ), _( "via label" ), netName );
 
     return plan;
 }

@@ -49,6 +49,12 @@ if( PP_STANDALONE )
     add_executable( pp_test_parity tests/test_parity.cpp )
     target_link_libraries( pp_test_parity PRIVATE pinpointer_engine )
 
+    add_executable( pp_corpus_sweep tests/corpus_sweep.cpp )
+    target_link_libraries( pp_corpus_sweep PRIVATE pinpointer_engine )
+
+    add_executable( pp_fuzz_queries tests/fuzz_queries.cpp )
+    target_link_libraries( pp_fuzz_queries PRIVATE pinpointer_engine )
+
     enable_testing()
     set( PP_MODEL_FILE "" CACHE FILEPATH "Model bundle for the parity test" )
     set( PP_GOLDEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden" CACHE PATH "Golden vector directory" )

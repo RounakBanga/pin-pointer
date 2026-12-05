@@ -108,3 +108,19 @@ def test_apply_10_real_schematics(tmp_path):
         tested += 1
 
     assert tested >= 10
+
+
+def test_next_free_ref_reads_instance_references(tmp_path):
+    """The reference KiCad 7+ really uses lives in (instances ...); a stale Reference property must not hide it."""
+    from pinpointer.kicad.writer import _next_free_ref
+
+    (tmp_path / "a.kicad_sch").write_text(
+        '(kicad_sch\n'
+        '  (symbol (lib_id "Device:R") (property "Reference" "R?" (at 0 0 0))\n'
+        '    (instances (project "p" (path "/x" (reference "R1") (unit 1))))\n'
+        '  )\n'
+        '  (symbol (lib_id "Device:R") (property "Reference" "R2" (at 0 0 0)))\n'
+        ')\n'
+    )
+    assert _next_free_ref(tmp_path, "R") == "R3"
+    assert _next_free_ref(tmp_path, "C") == "C1"

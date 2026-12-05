@@ -1,0 +1,43 @@
+name: Native engine
+
+on:
+  push:
+    branches: [main, "feat/**"]
+    paths: ["kicad/engine/**", "models/v2/**", ".github/workflows/engine.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["kicad/engine/**", "models/v2/**", ".github/workflows/engine.yml"]
+  workflow_dispatch:
+
+jobs:
+  # The C++ engine must reproduce the Python reference number for number (golden vectors from the validation split).
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ nlohmann-json3-dev
+      - name: Configure
+        run: >
+          cmake -S kicad/engine -B build/pp -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DPP_NLOHMANN_INCLUDE=/usr/include
+          -DPP_MODEL_FILE=${{ github.workspace }}/models/v2/pinpointer-model-v2.json
+      - name: Build
+        run: cmake --build build/pp
+      - name: Parity test
+        run: ctest --test-dir build/pp --output-on-failure
+
+  # The reviewable patch must apply to the pinned KiCad commit.
+  patch-applies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the pinned KiCad commit
+        run: |
+          SHA=$(cat kicad/PINNED_KICAD_SHA)
+          git init kicad-src-check
+          git -C kicad-src-check remote add origin https://gitlab.com/kicad/code/kicad.git
+          git -C kicad-src-check fetch --depth 1 origin "$SHA"
+          git -C kicad-src-check checkout --detach FETCH_HEAD
+      - name: Apply the patch
+        run: git -C kicad-src-check apply --check ${{ github.workspace }}/kicad/patches/0001-pin-pointer-eeschema.patch

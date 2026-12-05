@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import logging
 import pickle
-from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
