@@ -18,7 +18,7 @@ import json
 import pickle
 import sys
 from collections import defaultdict
-from multiprocessing import Pool
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,14 +77,20 @@ def main():
         hidden[e["design_uid"]].add(e["attached_ref"])
     jobs = [(a.split, uid, sorted(refs)) for uid, refs in sorted(hidden.items())]
     print(f"{len(jobs)} designs, {sum(len(j[2]) for j in jobs)} hidden parts", flush=True)
-    result = {}
-    with Pool(a.workers, initializer=init) as pool:
-        for i, part in enumerate(pool.imap_unordered(one, jobs, chunksize=2), 1):
-            result.update(part)
-            if i % 100 == 0:
-                print(f"{i}/{len(jobs)}", flush=True)
     path = ROOT / "data" / "processed" / f"loo_{a.split}.pkl"
+    part = path.with_suffix(".part")
+    result = pickle.load(open(part, "rb")) if part.exists() else {}     # resume after a crash (flaky RAM)
+    done = {k[0] for k in result}
+    jobs = [j for j in jobs if j[1] not in done]
+    print(f"{len(jobs)} designs left", flush=True)
+    with ProcessPoolExecutor(a.workers, initializer=init) as pool:
+        for i, res in enumerate(pool.map(one, jobs, chunksize=1), 1):
+            result.update(res)
+            if i % 50 == 0:
+                pickle.dump(result, open(part, "wb"))
+                print(f"{i}/{len(jobs)}", flush=True)
     pickle.dump(result, open(path, "wb"))
+    part.unlink(missing_ok=True)
     print(f"wrote {path} with {len(result)} entries")
 
 
