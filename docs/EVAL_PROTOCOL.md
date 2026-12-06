@@ -162,3 +162,22 @@ selected policy does not beat both on design-deduplicated Top-3 with the interva
 ranks 2 and 3") produces exactly the same top-3 as `current`, because `current` never moves its first element either; it
 cannot be distinguished and is dropped. It is replaced by `max2` (suppress list, at most TWO suggestions per family:role),
 placed second in the selection order: `current`, `max2`, `suppress`, `none`. Nothing else in the rule changes.
+
+---
+
+## Amendment 4 (2026-12-06, before candidate C is trained)
+
+**Why.** In the deployment condition (KiCad's own nets) candidate B's validation gain over the best simple baseline shrank
+(design-deduplicated Top-3 +1.0 pt, interval -0.1 to 2.2; Top-1 +2.3) although it was trained on the parser's nets. The editor
+serves KiCad's facts, so training on them is the natural remedy.
+
+**Candidate C.** Exactly candidate B's recipe (same LightGBM configuration from `configs/stage2.yaml`, same Stage 1 shortlist
+`models/stage1.pkl`, same 50 base + 8 context + 40 bag features, early stopping on group fold 0 of train) but trained on
+`data/processed/kw_train.pkl`: hide-events and hide-by-removal context both built from `kicad-cli` nets
+(`scripts/build_kicad_world.py`). Context vocabulary: the 40 most common family:role labels of that training set. No other
+change, no tuning.
+
+**Rule.** Development on `kw_val.pkl` is reported (C minus B, paired). C is frozen with SHA256 in `models/v3-context-kicad/`
+and scored ONCE on `kw_external.pkl`. C replaces B in the editor only if, on the external set in the deployment condition, its
+design-deduplicated Top-3 is at least 1.0 point above B's (point estimate) and its event-weighted Top-3 is not lower. Otherwise B
+stays and the result is reported. The Amendment 3 filter policy is chosen independently of this.
