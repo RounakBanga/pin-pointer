@@ -1,4 +1,75 @@
-# Pin-Pointer — Frozen Test Set Evaluation
+# Pin-Pointer — Results
+
+> **Read this first (2026-12-06 review round).** The earlier headline, "Top-3 48.0 % on the frozen test split", holds, but it
+> is *not* evidence that machine learning helps: a plain frequency table (most common label for the chip pin) scores the same.
+> This round re-measured everything with a fixed protocol (`docs/EVAL_PROTOCOL.md`, committed before the experiments), on a new
+> external test set the models never saw (467 designs from 441 public GitHub repositories, none in the training data). Findings:
+>
+> 1. **The shipped re-ranker does not beat the baseline.** External Top-3, design-deduplicated: frequency table B1 41.3 %,
+>    Stage 1 + rules 40.2 %, shipped Stage 1 + Stage 2 41.1 %.
+> 2. **The metric was dominated by easy cases.** 45,831 validation events are only 16,743 distinct (design, chip, pin, label)
+>    tuples; bypass capacitors on power pins and header connectors alone are 37 % of events, so a frequency table wins them by
+>    construction. Power pins are a tie for every system; signal pins are where models can differ.
+> 3. **What the shipped model lacked was context.** A re-ranker given what the chip's OTHER pins already carry ("cross-pin
+>    context") gains +7.5 points event-weighted Top-3 (5.9 to 9.2) and +3.1 points design-deduplicated Top-3 (2.1 to 4.2) over
+>    the best simple baseline on the external set, and +6.4 points Top-1 (4.7 to 8.1). The same LightGBM re-ranker WITHOUT the
+>    context features gains nothing (+0.2, -0.3 to 0.7, on validation), so the gain comes from the context, not from more model.
+> 4. **No leak.** With the hidden part physically removed from every input ("hide by removal"), the gain is unchanged
+>    (difference between the two settings 0.2 points, -0.3 to 0.8 on validation; 0.0 on the external set).
+> 5. **The editor's quality filters cost 10 points of full-label Top-3** (S1+rules 49.1 % to 38.7 % event-weighted on
+>    validation; 46.4 % to 35.9 % external): the earlier headline was measured without them, the editor shows filtered results.
+>
+> Not yet in the editor: the context ranker is frozen (`models/v3-context-removal/`) and confirmed, but the native C++ engine
+> still ships the v2 model. Honest status of every claim: see "What is and is not established" below.
+
+## What is and is not established
+| Claim | Evidence | Independent? | Caveat |
+|---|---|---|---|
+| The ML re-ranker in the editor beats a frequency table | **No** (tie on validation, test and external) | external set: yes | stated plainly in the model card |
+| Cross-pin context ranker beats the baseline | external +3.1 pt design-dedup / +7.5 pt event Top-3, intervals above 0 | external set: yes, frozen before scoring; validation alone failed the design criterion by 0.03 pt (see Amendment 1) | hobby/teaching designs; 467 designs; one confirmation |
+| Native C++ engine equals the Python reference | 265,188 queries, 0 differences | same author, same model | equality of two implementations, not correctness |
+| KiCad's own connectivity is the source in the editor | 9,910 pins on 327 designs: identical top-3 | oracle is KiCad itself | single-sheet designs only |
+| Placement is electrically right | KiCad netlist before/after, undo 12/12, ERC delta | KiCad is the oracle | 120 placements, 6 demo sheets |
+| Users find it useful | **not measured** | - | a usability study needs participants (`docs/EVAL_PROTOCOL.md`, section 6 of the plan) |
+
+## Round of 2026-12-06: the protocol, the external set and the candidates
+
+**External set** (`data/external/MANIFEST.json`, sha256 of the event file committed): 467 designs, 441 repositories, 40,145
+events; designs per chip AMS1117 151, RP2040 113, ESP32-WROOM-32 113, ATmega328P 67, STM32F103 65. Excluded: repositories and
+files already in the dataset, 76 near-duplicates of dataset designs, duplicates among themselves. 282 files carry no licence
+in GitHub's metadata: analysed locally, not redistributed.
+
+**External results, Top-3 / Top-1 (95 % group-bootstrap intervals), full label**
+
+| System | event-weighted Top-1 | event-weighted Top-3 | design-dedup Top-3 | design-dedup, signal pins |
+|---|---|---|---|---|
+| B0 pin-function majority | 23.9 % | 45.7 % | 38.1 % | 43.0 % |
+| **B1 chip-pin majority** | 26.5 % (24.3-28.5) | 47.5 % (44.8-50.0) | **41.3 %** (39.1-43.3) | 49.1 % |
+| Stage 1 + rules | 24.2 % | 46.4 % | 40.2 % | 46.9 % |
+| shipped Stage 1 + Stage 2 + rules | 27.3 % | 47.3 % | 41.1 % | 48.9 % |
+| shipped stack with the editor's filters | 23.8 % | 38.1 % | 27.5 % | 30.1 % |
+| cross-pin context, roles with hidden part (not deployable) | 33.3 % | 54.9 % | 45.1 % | 54.5 % |
+| **cross-pin context, hidden part removed (candidate B)** | **32.8 %** (30.7-34.9) | **54.9 %** (52.5-57.2) | **44.4 %** (42.3-46.6) | **53.7 %** |
+
+Paired gain of candidate B over B1: event Top-3 +7.5 (5.9 to 9.2), design Top-3 +3.1 (2.1 to 4.2), event Top-1 +6.4 (4.7 to 8.1);
+all three confirmation criteria of Amendment 2 hold (`results/decision.json`). The gain is positive for all five chips
+(design Top-3: AMS1117 32.7 to 34.9, ATmega328P 42.7 to 48.5, ESP32 33.1 to 37.6, RP2040 46.6 to 49.2, STM32F103 44.7 to 45.9,
+the last within noise). Power pins: 32.5 % to 34.0 %, i.e. essentially a tie, as expected.
+
+**Validation (development) results** are in `results/eval_val.md`, `results/candidates_val_all.md`,
+`results/candidate_b_val.json`: B vs Stage 1 + rules +5.7 points event Top-3 (4.1 to 7.5) and +1.7 design Top-3 (0.9 to 2.6),
+formally BELOW the +2.0 design threshold of the frozen rule, which is why the decision was moved to the untouched external set
+(Amendment 1). Other candidates: design-similarity retrieval at most +0.6 / +1.0, more training data of the same kind about one
+point between 50 % and 100 % of the data (learning curve), hierarchical or larger models not pursued after these results.
+The family-only robustness check (roles of other parts dropped) keeps +2.1 / +0.8 points; the removal setting explains why
+(the role information is real, not a leak).
+
+**Not done:** the old frozen test split was NOT re-used for this round (no second look was needed). Candidate B is not in the
+editor yet; the usability study has not been run.
+
+---
+
+# Frozen test set evaluation (v1 model, 2026-11-30)
 
 > Evaluated once on **42,905** frozen test hide-events across unseen repository groups. 95% CIs computed via 500-sample group bootstrap.
 

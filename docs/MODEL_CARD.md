@@ -25,6 +25,14 @@ never straddle splits: train 219,357, validation 45,831, frozen test 42,905 "hid
 and has to be predicted). Credit: the dataset's authors and the authors of the original schematics, whose licences
 vary; the trained statistics contain counts, not schematics. Raw schematics and pickles are not redistributed.
 
+## Status of the learning (2026-12-06)
+The shipped v2 model does **not** beat a frequency table (external set, design-deduplicated Top-3: 41.1 % vs 41.3 %).
+A re-ranker with cross-pin context (what the chip's other pins already carry) does, on an independent external set:
++3.1 points design-deduplicated Top-3 (2.1 to 4.2), +7.5 points event-weighted Top-3, +6.4 points Top-1; frozen in
+`models/v3-context-removal/`, not yet in the editor. Details, protocol and caveats: `docs/RESULTS.md`, `docs/EVAL_PROTOCOL.md`.
+The editor's quality filters (suppress low-information labels, one suggestion per family and role) reduce full-label Top-3 by
+about 10 points in exchange for variety.
+
 ## Accuracy (frozen test split, evaluated once, 95 % group-bootstrap intervals)
 | System | Top-1 | Top-3 |
 |---|---|---|
