@@ -157,3 +157,8 @@ to it; `current` stays otherwise.
 result is reported whatever it is. The headline claim of the project becomes: candidate B WITH the selected policy versus B1
 WITH the same policy (fair) and versus B1 without any filter (what a user gets from a bare frequency table). If B with the
 selected policy does not beat both on design-deduplicated Top-3 with the interval above zero, the README says so.
+
+**Erratum to Amendment 3 (before anything was measured).** Policy 2 `div23` ("rank 1 untouched, one per family:role among
+ranks 2 and 3") produces exactly the same top-3 as `current`, because `current` never moves its first element either; it
+cannot be distinguished and is dropped. It is replaced by `max2` (suppress list, at most TWO suggestions per family:role),
+placed second in the selection order: `current`, `max2`, `suppress`, `none`. Nothing else in the rule changes.

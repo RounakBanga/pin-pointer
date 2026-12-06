@@ -91,3 +91,43 @@ def stage1_systems(root: Path, stage1_path: Path | None = None, stage2_path: Pat
         systems["S1+S2+rules"] = lambda ev: labels(reranked(ev))
         systems["S1+S2+rules+filters"] = lambda ev: labels(product._filter_and_diversify(reranked(ev), ev["pin_functions"]))
     return systems
+
+
+POLICIES = ("current", "max2", "suppress", "none")
+
+
+def filter_labels(ranked: Sequence[str], pin_functions: Sequence[str], policy: str, cfg: dict) -> list[str]:
+    """The editor's quality filters on a ranked label list, as PinPointerEngine._filter_and_diversify does them
+    (docs/EVAL_PROTOCOL.md, Amendment 3).  *cfg* is configs/suggest_filters.yaml."""
+    ranked = list(ranked)
+    if policy == "none":
+        return ranked
+    suppress = set(cfg.get("suppress_labels", []))
+    friendly = set(cfg.get("connector_friendly_functions", []))
+    max_per = int(cfg.get("max_per_family_role", 1))
+    allow_conn = bool(set(pin_functions) & friendly)
+    cleaned = [lbl for lbl in ranked if not (lbl in suppress and not (lbl.startswith("connector:") and allow_conn))]
+    pool = cleaned if cleaned else ranked           # the product falls back when filtering empties the list
+    if policy == "suppress":
+        return pool
+
+    def fam_role(lbl: str) -> tuple[str, str]:
+        p = lbl.split(":")
+        return p[0], p[1] if len(p) > 1 else ""
+
+    def diversify(items: Sequence[str], counts: dict, limit: int = max_per) -> list[str]:
+        diverse, overflow = [], []
+        for lbl in items:
+            fr = fam_role(lbl)
+            if counts.get(fr, 0) < limit:
+                diverse.append(lbl)
+                counts[fr] = counts.get(fr, 0) + 1
+            else:
+                overflow.append(lbl)
+        return diverse + overflow
+
+    if policy == "current":
+        return diversify(pool, {})
+    if policy == "max2":                            # looser diversity: up to two per family:role
+        return diversify(pool, {}, 2)
+    raise ValueError(f"unknown policy {policy!r}")
