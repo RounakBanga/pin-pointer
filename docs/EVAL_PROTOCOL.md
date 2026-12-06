@@ -128,3 +128,32 @@ ESP32-WROOM-32 113, ATmega328P 67, STM32F103 65. Excluded before building: repos
 the dataset's sha256, 76 designs that are near-duplicates (MinHash Jaccard >= 0.90) of a dataset design, and external
 near-duplicates of each other. 282 of the 467 files have no licence in the GitHub metadata: they are analysed locally and
 neither redistributed nor committed (only hashes and repository names are).
+
+---
+
+## Amendment 3 (2026-12-06, before the shipped product, i.e. model plus quality filters, is measured)
+
+**Why.** Every number so far was measured on the model's ranking WITHOUT the editor's quality filters
+(`configs/suggest_filters.yaml`: a suppress list and at most one suggestion per family:role in the top three). For the
+older model those filters cost about 10 points of full-label Top-3. The product the user sees has never been scored against a
+baseline.
+
+**What is measured.** The context ranker (candidate B, frozen) and the simple baselines B1 and S1+rules, each under four filter
+policies, all in the deployment condition (KiCad nets, hidden part removed: `data/processed/kw_val.pkl`):
+1. `current`   suppress list + one per family:role (what ships today);
+2. `div23`     suppress list, rank 1 untouched, one per family:role among ranks 2 and 3;
+3. `suppress`  suppress list only, no diversity;
+4. `none`      no filter.
+Filters are applied exactly as `PinPointerEngine._filter_and_diversify` does (the connector exception for connector-friendly
+pin functions included); a policy that empties the list falls back to the unfiltered list, as the product does.
+
+**Selection rule (validation only, KiCad nets).** The filters exist to avoid junk and to offer alternatives, which the exact-label
+metric cannot value. A loss of exact-label recall is accepted up to a fixed budget: the selected policy is the first in the order
+`current`, `div23`, `suppress`, `none` whose design-deduplicated full-label Top-3 is within **2.0 points** of `none`
+(point estimate, candidate B). If a policy is selected that is not `current`, the configuration and the model bundle are changed
+to it; `current` stays otherwise.
+
+**Confirmation.** The selected policy and `current` are then scored once on the external set (KiCad nets) for B and B1, and the
+result is reported whatever it is. The headline claim of the project becomes: candidate B WITH the selected policy versus B1
+WITH the same policy (fair) and versus B1 without any filter (what a user gets from a bare frequency table). If B with the
+selected policy does not beat both on design-deduplicated Top-3 with the interval above zero, the README says so.
