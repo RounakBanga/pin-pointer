@@ -2,7 +2,6 @@
 data/raw/
 data/interim/
 data/processed/
-data/external/
 
 # Models
 models/*.pkl
@@ -47,3 +46,8 @@ PIN-POINTER_AGENT_PLAN.md
 PIN-POINTER_KICAD_APP_PROMPT.md
 overleaf_deck/
 overleaf_deck.zip
+
+# External test set: only the manifest and the event hash are tracked (docs/EVAL_PROTOCOL.md)
+data/external/*
+!data/external/MANIFEST.json
+!data/external/events_external.sha256

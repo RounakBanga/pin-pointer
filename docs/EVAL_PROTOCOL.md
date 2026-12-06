@@ -64,3 +64,37 @@ and the documentation says that the learned re-ranker did not beat the frequency
   baseline, not the best-looking number.
 * Failed candidates are listed with their numbers.
 * Anything run after seeing results (extra variants, changed thresholds) is labelled post-hoc.
+
+---
+
+## Amendment 1 (2026-12-06, written after the validation results, before any external scoring)
+
+**Validation outcome under the rule above** (`results/candidates_val_all.md`, `scripts/train_candidates.py ctx`):
+BEST_SIMPLE was S1+rules. The cross-pin context ranker (`S1+LGBM+cross-pin context`) gained +6.0 points Top-3 event-weighted
+(95 % interval 4.2 to 8.0) and lost nothing on Top-1 (+6.4), but on the design-deduplicated metric its gain was +1.97 points
+(1.1 to 2.8), which is **below the +2.0 threshold by 0.03 points**. Under the frozen rule the candidate therefore FAILS
+on validation. This is not rounded up. No other candidate came close: the same LightGBM re-ranker without the context
+features gains +0.2 (-0.3 to 0.7), design-similarity retrieval at most +0.6 / +1.0, and more training data of the same kind
+moves the baseline by about one point between 50 % and 100 % of the data.
+
+**What this amendment does.** Only this: the validation test is declared inconclusive-negative, and the decision is moved to
+a confirmation on data that was not used to pick the candidate. It does not change any threshold.
+
+1. The candidate is frozen exactly as trained: `models/v3-context/ranker.txt` and `vocab.json`
+   (sha256 in `models/v3-context/SHA256`), features from `src/pinpointer/eval/candidates.py`, Stage 1 `models/stage1.pkl`,
+   rules `knowledge/chips`. No retuning, no new features, no new seeds before the confirmation.
+2. Confirmation set: the external set defined above. The candidate is adopted only if, on the external set, its Top-3
+   gain over BEST_SIMPLE is >= +2.0 points on BOTH the event-weighted and the design-deduplicated metric with the 95 %
+   interval above 0 (paired, group bootstrap), and Top-1 does not lose more than 1.0 point.
+3. If the external set has fewer than 40 designs the result is reported as "small sample, not conclusive" and the candidate is
+   not adopted.
+4. Anything run on validation after this amendment (for example the family-only-context robustness check) is labelled
+   post-hoc and cannot change the decision.
+5. The old test split is not used for the decision. It may be reported once, as the "second look", alongside the shipped
+   system's old numbers.
+
+**Finding recorded with the amendment.** The product's quality filters (suppress low-information labels, one suggestion per
+family and role) cost 10.4 points of event-weighted Top-3 and 10.4 of design-deduplicated Top-3 under the full-label
+metric (S1+rules 49.1 % to 38.7 %, 37.3 % to 26.9 %): the earlier headline 48.0 % Top-3 was measured WITHOUT these filters,
+yet the editor shows filtered results. The filters trade exact-label recall for variety; at the `family:role` level the cost
+is 3.7 points event-weighted. This is reported in RESULTS.md and the model card; the filters are not changed by this round.
