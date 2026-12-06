@@ -98,3 +98,33 @@ family and role) cost 10.4 points of event-weighted Top-3 and 10.4 of design-ded
 metric (S1+rules 49.1 % to 38.7 %, 37.3 % to 26.9 %): the earlier headline 48.0 % Top-3 was measured WITHOUT these filters,
 yet the editor shows filtered results. The filters trade exact-label recall for variety; at the `family:role` level the cost
 is 3.7 points event-weighted. This is reported in RESULTS.md and the model card; the filters are not changed by this round.
+
+---
+
+## Amendment 2 (2026-12-06, after the family-only robustness check, before any external scoring)
+
+**Why.** The post-hoc robustness check of Amendment 1 (`results/robustness_val_family_only.json`) kept only the FAMILY of the
+other parts on the chip. The gain over S1+rules shrank from +6.0 / +1.97 points (event / design, full label) to
++2.1 (0.7 to 4.1) / +0.8 (0.1 to 1.7). Either the role of the other parts is genuinely informative or it carries a trace of the
+answer: in a hide-event the hidden part is still in the net while the roles of the other parts are inferred (a role such as
+"divider leg" depends on how many parts share a net), and the editor never has that. The two explanations can be separated:
+compute everything the ranker sees with the hidden part physically removed.
+
+**Candidate B (`ctx-removal`).** Same LightGBM configuration, same Stage 1 shortlist and features, but the net attachments
+and the parts on the chip's other pins come from `scripts/build_loo.py` (the hidden part removed from the parsed design,
+extraction re-run, roles inferred without it). Trained on train with these features, scored on validation as development,
+then frozen as `models/v3-context-removal/` with sha256 BEFORE it touches the external set.
+
+**Confirmation (external set, scored once).** Candidate A (Amendment 1, roles with the hidden part present) is scored too, only
+to show how large the leak effect is; it cannot be adopted because the editor cannot supply its inputs. The adoption decision uses
+Candidate B alone, with the Amendment 1 criteria: Top-3 gain over BEST_SIMPLE of at least +2.0 points on both the
+event-weighted and the design-deduplicated metric, 95 % interval above zero, Top-1 loss at most 1.0 point. BEST_SIMPLE is
+chosen on the external set among B0, B1, B1-dedup, S1+rules by event-weighted Top-3 (the baselines do not use the other
+parts' roles, so they need no removal setting).
+
+**External set, frozen:** `data/external/MANIFEST.json` and `events_external.sha256`
+(sha256 3cbb2b8a...): 467 designs from 441 public repositories, 40,145 events; designs per chip: AMS1117 151, RP2040 113,
+ESP32-WROOM-32 113, ATmega328P 67, STM32F103 65. Excluded before building: repositories present in the dataset, files with
+the dataset's sha256, 76 designs that are near-duplicates (MinHash Jaccard >= 0.90) of a dataset design, and external
+near-duplicates of each other. 282 of the 467 files have no licence in the GitHub metadata: they are analysed locally and
+neither redistributed nor committed (only hashes and repository names are).
