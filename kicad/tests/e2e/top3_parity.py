@@ -47,10 +47,17 @@ def parse_by_pin(text):
 
 
 def reference_engine():
+    """The Python reference of the model the editor ships: Stage 1 + the cross-pin context ranker (models/v3)."""
+    import json
     import pickle
+
+    import lightgbm as lgb
     eng = PinPointerEngine(ROOT)
     eng.stage1 = pickle.load(open(ROOT / "models" / "stage1.pkl", "rb"))
-    eng.stage2 = Stage2Reranker.load(ROOT / "models" / "v2" / "stage2.pkl")
+    s2 = Stage2Reranker()
+    s2.model = lgb.Booster(model_file=str(ROOT / "models" / "v3-context-removal" / "ranker.txt"))
+    eng.stage2 = s2
+    eng.ctx_vocab = json.loads((ROOT / "models" / "v3-context-removal" / "vocab.json").read_text())
     eng.embedder = None
     eng.models_loaded = True
     return eng

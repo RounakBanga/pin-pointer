@@ -94,15 +94,24 @@ def _stage1(s1) -> dict[str, Any]:
     }
 
 
-def _stage2(s2) -> dict[str, Any]:
+def context_feature_names(vocab) -> list[str]:
+    """Names of the cross-pin context features appended to the 50 base features (order = columns of the model)."""
+    from ..eval.candidates import CONTEXT_NAMES
+    return list(CONTEXT_NAMES) + [f"ctx_bag:{v}" for v in vocab]
+
+
+def _stage2(s2, context_vocab=None) -> dict[str, Any]:
     if s2 is None or s2.model is None:
         return {"feature_names": [], "lightgbm": None}
     booster = s2.model
     best = getattr(booster, "best_iteration", 0) or -1
-    return {
-        "feature_names": list(s2.feature_names),
-        "lightgbm": booster.model_to_string(num_iteration=best if best > 0 else None),
-    }
+    names = list(s2.feature_names)
+    out: dict[str, Any] = {"lightgbm": booster.model_to_string(num_iteration=best if best > 0 else None)}
+    if context_vocab is not None:                       # additive: older readers ignore "context"
+        names = names + context_feature_names(context_vocab)
+        out["context"] = {"vocab": list(context_vocab)}
+    out["feature_names"] = names
+    return out
 
 
 def _hints(embedder) -> dict[str, Any]:
@@ -118,7 +127,7 @@ def _hints(embedder) -> dict[str, Any]:
     }
 
 
-def build_bundle(root: Path, stage1, stage2=None, embedder=None, name: str = "pinpointer") -> dict[str, Any]:
+def build_bundle(root: Path, stage1, stage2=None, embedder=None, name: str = "pinpointer", context_vocab=None) -> dict[str, Any]:
     return {
         "format": FORMAT,
         "version": VERSION,
@@ -127,13 +136,14 @@ def build_bundle(root: Path, stage1, stage2=None, embedder=None, name: str = "pi
         "rules": _rules(root),
         "filters": _filters(root),
         "stage1": _stage1(stage1),
-        "stage2": _stage2(stage2),
+        "stage2": _stage2(stage2, context_vocab),
         "hints": _hints(embedder),
     }
 
 
-def export_model(root: Path, out_path: Path, stage1, stage2=None, embedder=None, name: str = "pinpointer") -> Path:
-    bundle = build_bundle(root, stage1, stage2, embedder, name)
+def export_model(root: Path, out_path: Path, stage1, stage2=None, embedder=None, name: str = "pinpointer",
+                 context_vocab=None) -> Path:
+    bundle = build_bundle(root, stage1, stage2, embedder, name, context_vocab)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w") as f:

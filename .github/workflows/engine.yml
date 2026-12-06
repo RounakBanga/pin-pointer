@@ -3,10 +3,10 @@ name: Native engine
 on:
   push:
     branches: [main, "feat/**"]
-    paths: ["kicad/engine/**", "models/v2/**", ".github/workflows/engine.yml"]
+    paths: ["kicad/engine/**", "models/v2/**", "models/v3/**", ".github/workflows/engine.yml"]
   pull_request:
     branches: [main]
-    paths: ["kicad/engine/**", "models/v2/**", ".github/workflows/engine.yml"]
+    paths: ["kicad/engine/**", "models/v2/**", "models/v3/**", ".github/workflows/engine.yml"]
   workflow_dispatch:
 
 jobs:
@@ -21,7 +21,7 @@ jobs:
         run: >
           cmake -S kicad/engine -B build/pp -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DPP_NLOHMANN_INCLUDE=/usr/include
-          -DPP_MODEL_FILE=${{ github.workspace }}/models/v2/pinpointer-model-v2.json
+          -DPP_MODEL_FILE=${{ github.workspace }}/models/v2/pinpointer-model-v2.json -DPP_CONTEXT_MODEL_FILE=${{ github.workspace }}/models/v3/pinpointer-model-v3.json
       - name: Build
         run: cmake --build build/pp
       - name: Parity test

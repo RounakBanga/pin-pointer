@@ -195,6 +195,7 @@ def collect_chip_pin_attachments(
                 "attachments_by_pin": {},
                 "board_parts": [],
                 "hints": design.hints,
+                "context_parts": {},
             }
 
     for ev in events:
@@ -202,6 +203,12 @@ def collect_chip_pin_attachments(
         if ref in chips_info:
             pk = ev["pin_key"]
             chips_info[ref]["attachments_by_pin"].setdefault(pk, []).append(ev["label"])
+            # every part on any pin of the chip, once: its label (first seen), pins and first pin function
+            part = chips_info[ref]["context_parts"].setdefault(ev["attached_ref"], {"label": ev["label"], "pins": [], "funcs": []})
+            if pk not in part["pins"]:
+                part["pins"].append(pk)
+            if ev["pin_functions"] and ev["pin_functions"][0] not in part["funcs"]:
+                part["funcs"].append(ev["pin_functions"][0])
             if not chips_info[ref]["board_parts"]:
                 chips_info[ref]["board_parts"] = ev["board_parts"]
 
@@ -219,6 +226,7 @@ class PinPointerEngine:
         self.stage2: Stage2Reranker | None = None
         self.embedder: HintEmbedder | None = None
         self.models_loaded = False
+        self.ctx_vocab: list[str] | None = None   # set when the loaded Stage 2 is a cross-pin context ranker
         self._hint_cache: dict[str, np.ndarray | None] = {}
         self._suggest_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._filters = self._load_filters()
@@ -349,6 +357,12 @@ class PinPointerEngine:
                 )
                 for cand in filtered
             ])
+            if self.ctx_vocab is not None:
+                from ..eval.candidates import context_features
+                ev_like = {"pin_functions": pin_funcs, "pin_key": pin_key}
+                parts = chip.get("context_parts", {})
+                X = np.hstack([X, np.array([context_features(ev_like, parts, cand["label"], self.ctx_vocab)
+                                            for cand in filtered], dtype=np.float32)])
             filtered = self.stage2.rerank(filtered, X)
 
         filtered = self._filter_and_diversify(filtered, pin_funcs)

@@ -1,0 +1,26 @@
+{
+ "best_simple": "B1",
+ "candidate": "ctx-B (hidden part removed)",
+ "event_top3_gain": [
+  0.05694279866422493,
+  0.03851998129032753,
+  0.07572357308045298
+ ],
+ "design_top3_gain": [
+  0.010375835831219737,
+  -0.0013903180364828185,
+  0.022157831803945555
+ ],
+ "event_top1_gain": [
+  0.022751265754605194,
+  0.010633821887698718,
+  0.0365432181047423
+ ],
+ "checks": {
+  "event_top3_gain>=2pt_and_ci_above_0": true,
+  "design_top3_gain>=2pt_and_ci_above_0": false,
+  "top1_loss<=1pt": true
+ },
+ "pass": false,
+ "external_checked": false
+}

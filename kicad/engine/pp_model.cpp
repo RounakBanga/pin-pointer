@@ -178,6 +178,9 @@ std::unique_ptr<PP_MODEL> PP_MODEL::LoadString( const std::string& aJson, std::s
     const json& s2 = j.value( "stage2", json::object() );
     model->featureNames = strList( s2.value( "feature_names", json::array() ) );
 
+    if( s2.contains( "context" ) )
+        model->contextVocab = strList( s2["context"].value( "vocab", json::array() ) );
+
     if( s2.contains( "lightgbm" ) && s2["lightgbm"].is_string() )
     {
         if( auto err = model->booster.Parse( s2["lightgbm"].get<std::string>() ) )

@@ -58,7 +58,7 @@ def run_one(uid, work, out_dir, slot):
     env = dict(os.environ, GDK_BACKEND="x11", KICAD_RUN_FROM_BUILD_DIR="1", KICAD_CONFIG_HOME=str(cfg),
                KICAD_SYMBOL_DIR="/usr/share/kicad/symbols", KICAD10_SYMBOL_DIR="/usr/share/kicad/symbols",
                KICAD11_SYMBOL_DIR="/usr/share/kicad/symbols", KICAD_FOOTPRINT_DIR="/usr/share/kicad/footprints",
-               KICAD_PINPOINTER_MODEL=str(ROOT / "models" / "v2" / "pinpointer-model-v2.json"),
+               KICAD_PINPOINTER_MODEL=str(ROOT / "models" / "v3" / "pinpointer-model-v3.json"),
                KICAD_PINPOINTER_DUMP=str(dump))
     status = "ok"
     try:
@@ -101,7 +101,9 @@ def python_side(eng, anchors, uid):
             out[(ref, number, pk)] = {
                 "pin_key": pk, "top": [t["label"]["raw"] for t in payload["top3"]],
                 "flags": sorted(f"{f['pin']}:{f['expected']}" for f in payload["flags"]),
-                "attach": {k: sorted(v) for k, v in chip["attachments_by_pin"].items()}, "board": len(full_board)}
+                "attach": {k: sorted(v) for k, v in chip["attachments_by_pin"].items()}, "board": len(full_board),
+                "parts": sorted(({"label": p["label"], "pins": sorted(p["pins"])} for p in chip["context_parts"].values()),
+                                key=lambda x: json.dumps(x, sort_keys=True))}
     return out
 
 
@@ -159,7 +161,9 @@ def main():
             if py is None:
                 tally["native_pin_unknown_to_python"] += 1
                 continue
-            facts_equal = (ln["attach"] == py["attach"] and ln["board"] == py["board"])
+            parts_equal = (sorted(ln.get("parts", []), key=lambda x: json.dumps(x, sort_keys=True))
+                           == py["parts"])
+            facts_equal = (ln["attach"] == py["attach"] and ln["board"] == py["board"] and parts_equal)
             own_equal = ln["attach"].get(ln["pin_key"], []) == py["attach"].get(ln["pin_key"], [])
             board_equal = ln["board"] == py["board"]
             if not facts_equal:

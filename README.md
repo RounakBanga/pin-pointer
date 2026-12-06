@@ -25,7 +25,7 @@
   - `paste` (default): Builds a validated bare-forms KiCad S-expression clipboard snippet and sends `Ctrl+V` into KiCad so the component attaches directly to KiCad's cursor with native KiCad undo and zero file prompts.
   - `file`: Embeds missing KiCad library symbols, avoids collisions, creates a timestamped `.pinpointer.bak.<ts>` backup, writes `.kicad_sch` atomically, triggers KiCad's `File -> Revert` via AT-SPI (blocking if KiCad has unsaved edits), and supports byte-identical `Ctrl+Z` undo. Supports resistors, capacitors, inductors, LEDs, diodes, switches, crystals, transistors, connectors, and installed IC symbols.
 - **Omission Detection:** Flags missing expected components (e.g., ESP32 `EN` missing `10 kΩ` pull-up) on pins with subtle hollow maroon markers.
-- **Statistics + Datasheet Rules (honest status, see `docs/RESULTS.md`):** the shipped LightGBM re-ranker does not beat a plain frequency table; a context-aware re-ranker that does (external set, +3.1 points design-deduplicated Top-3) is frozen but not yet in the editor.
+- **Statistics + Datasheet Rules (honest status, see `docs/RESULTS.md`):** the shipped LightGBM re-ranker does not beat a plain frequency table; a context-aware re-ranker that does (external set, +2.7 to +3.1 points design-deduplicated Top-3) is what the editor now loads.
 - **Two-Stage ML + Datasheet Rules:**
   - **Stage 1:** Design-level co-occurrence counts with 4-level backoff (`chip+pin` → `chip+function` → `family+function` → `function`).
   - **Stage 2:** LightGBM `lambdarank` reranker combining pin functions, Stage 1 stats, local/board context, and `all-MiniLM-L6-v2` hint embeddings.

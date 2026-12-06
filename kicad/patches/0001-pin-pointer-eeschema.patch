@@ -865,10 +865,10 @@ index 00000000..95c35228
 +#endif // PP_BOOSTER_H
 diff --git a/eeschema/pin_pointer/engine/pp_engine.cpp b/eeschema/pin_pointer/engine/pp_engine.cpp
 new file mode 100644
-index 00000000..927cd14c
+index 00000000..bcfb13b1
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_engine.cpp
-@@ -0,0 +1,335 @@
+@@ -0,0 +1,388 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -896,6 +896,7 @@ index 00000000..927cd14c
 +#include <chrono>
 +#include <cmath>
 +#include <map>
++#include <set>
 +#include <unordered_map>
 +
 +namespace
@@ -909,6 +910,13 @@ index 00000000..927cd14c
 +std::string labelFamily( const std::string& aLabel )
 +{
 +    return PP_TEXT::Split( aLabel, ':' ).front();
++}
++
++/// family:role (the label's first two segments), as the Python reference defines it
++std::string labelFamilyRole( const std::string& aLabel )
++{
++    auto parts = PP_TEXT::Split( aLabel, ':' );
++    return parts.size() > 1 ? parts[0] + ":" + parts[1] : aLabel;
 +}
 +
 +double flag( bool aValue )
@@ -1075,6 +1083,51 @@ index 00000000..927cd14c
 +
 +    f["filename_is_generic"] = generic;
 +    f["constraint_ok"] = flag( aCandidate.constraints.ok );
++
++    // Cross-pin context: what the chip's other pins already carry (only for models that ship a vocabulary)
++    if( !m_model.contextVocab.empty() )
++    {
++        const std::string candFr = labelFamilyRole( aCandidate.label );
++        const std::string func = aQuery.pinFunctions.empty() ? std::string() : aQuery.pinFunctions.front();
++        std::set<std::string> sameFuncPins, withLabel, allPins;
++        int                   nExact = 0, nFr = 0;
++        std::map<std::string, int> bag;
++
++        for( const PP_CHIP_PART& p : aQuery.chipParts )
++        {
++            nExact += p.label == aCandidate.label;
++            nFr += labelFamilyRole( p.label ) == candFr;
++            ++bag[labelFamilyRole( p.label )];
++            allPins.insert( p.pins.begin(), p.pins.end() );
++
++            if( !func.empty() && std::find( p.funcs.begin(), p.funcs.end(), func ) != p.funcs.end() )
++            {
++                sameFuncPins.insert( p.pins.begin(), p.pins.end() );
++
++                if( p.label == aCandidate.label )
++                    withLabel.insert( p.pins.begin(), p.pins.end() );
++            }
++        }
++
++        sameFuncPins.erase( aQuery.pinKey );
++        withLabel.erase( aQuery.pinKey );
++        const double nParts = static_cast<double>( aQuery.chipParts.size() );
++
++        f["ctx_n_exact"] = nExact;
++        f["ctx_n_family_role"] = nFr;
++        f["ctx_same_func_pins_with_label"] = static_cast<double>( withLabel.size() );
++        f["ctx_same_func_pins_any"] = static_cast<double>( sameFuncPins.size() );
++        f["ctx_same_func_frac"] = sameFuncPins.empty() ? -1.0 : static_cast<double>( withLabel.size() ) / sameFuncPins.size();
++        f["ctx_chip_parts"] = nParts;
++        f["ctx_chip_pins_loaded"] = static_cast<double>( allPins.size() );
++        f["ctx_label_share"] = nParts > 0 ? nExact / nParts : -1.0;
++
++        for( const std::string& v : m_model.contextVocab )
++        {
++            auto it = bag.find( v );
++            f["ctx_bag:" + v] = it == bag.end() ? 0.0 : it->second;
++        }
++    }
 +
 +    std::vector<float> vec( m_model.featureNames.size(), 0.0f );
 +
@@ -1492,10 +1545,10 @@ index 00000000..3139137e
 +#endif // PP_HINTS_H
 diff --git a/eeschema/pin_pointer/engine/pp_model.cpp b/eeschema/pin_pointer/engine/pp_model.cpp
 new file mode 100644
-index 00000000..baa0559b
+index 00000000..6ec8ab2b
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_model.cpp
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,207 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -1676,6 +1729,9 @@ index 00000000..baa0559b
 +    const json& s2 = j.value( "stage2", json::object() );
 +    model->featureNames = strList( s2.value( "feature_names", json::array() ) );
 +
++    if( s2.contains( "context" ) )
++        model->contextVocab = strList( s2["context"].value( "vocab", json::array() ) );
++
 +    if( s2.contains( "lightgbm" ) && s2["lightgbm"].is_string() )
 +    {
 +        if( auto err = model->booster.Parse( s2["lightgbm"].get<std::string>() ) )
@@ -1702,10 +1758,10 @@ index 00000000..baa0559b
 +}
 diff --git a/eeschema/pin_pointer/engine/pp_model.h b/eeschema/pin_pointer/engine/pp_model.h
 new file mode 100644
-index 00000000..02ebd000
+index 00000000..6a4bd6a6
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_model.h
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,69 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -1760,6 +1816,7 @@ index 00000000..02ebd000
 +    bool       hasBooster = false;
 +
 +    std::vector<std::string> featureNames;
++    std::vector<std::string> contextVocab;   ///< family:role bag of the cross-pin context features (empty: model has none)
 +
 +    std::set<std::string> suppressLabels;
 +    std::set<std::string> connectorFriendlyFunctions;
@@ -3474,10 +3531,10 @@ index 00000000..bd1583ea
 +#endif // PP_TEXT_H
 diff --git a/eeschema/pin_pointer/engine/pp_types.h b/eeschema/pin_pointer/engine/pp_types.h
 new file mode 100644
-index 00000000..3a95141b
+index 00000000..e5181982
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_types.h
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,147 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -3523,6 +3580,15 @@ index 00000000..3a95141b
 +    std::string label;   ///< family:role[:value_bucket] or part_key:role
 +    std::string role;
 +    std::string family;
++    std::string ref;     ///< reference of the attached part (empty when unknown)
++};
++
++/// One part attached to any pin of the queried chip (cross-pin context of the ranker).
++struct PP_CHIP_PART
++{
++    std::string label;                  ///< label of the part (first seen)
++    std::vector<std::string> pins;      ///< canonical keys of the chip pins it touches
++    std::vector<std::string> funcs;     ///< first function of each of those pins (distinct)
 +};
 +
 +/// A non-power, non-stoplist part of the design (global-context features).
@@ -3544,6 +3610,8 @@ index 00000000..3a95141b
 +    std::vector<PP_ATTACHMENT> netAttachments;   ///< what is already on this pin's net
 +    std::vector<PP_BOARD_PART> boardParts;
 +    std::vector<PP_HINT> hints;
++    /// Every part already attached to the chip, once each; read by models that carry a context vocabulary.
++    std::vector<PP_CHIP_PART> chipParts;
 +    /// pin_key -> labels already attached, for the whole chip (omission detection)
 +    std::vector<std::pair<std::string, std::vector<std::string>>> attachmentsByPin;
 +    std::string fileName;
@@ -3616,10 +3684,10 @@ index 00000000..3a95141b
 +#endif // PP_TYPES_H
 diff --git a/eeschema/pin_pointer/pin_pointer_controller.cpp b/eeschema/pin_pointer/pin_pointer_controller.cpp
 new file mode 100644
-index 00000000..4503c943
+index 00000000..5bca7d1f
 --- /dev/null
 +++ b/eeschema/pin_pointer/pin_pointer_controller.cpp
-@@ -0,0 +1,601 @@
+@@ -0,0 +1,621 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -3789,6 +3857,19 @@ index 00000000..4503c943
 +
 +            line["attach"] = attach;
 +
++            // the cross-pin context the model reads: every part on the chip, once (label and the pins it touches)
++            json parts = json::array();
++
++            for( const PP_CHIP_PART& part : query->chipParts )
++            {
++                std::vector<std::string> pins = part.pins;
++                std::sort( pins.begin(), pins.end() );
++                parts.push_back( { { "label", part.label }, { "pins", pins } } );
++            }
++
++            std::sort( parts.begin(), parts.end(), []( const json& a, const json& b ) { return a.dump() < b.dump(); } );
++            line["parts"] = parts;
++
 +            json top = json::array();
 +
 +            for( const PP_SUGGESTION& s : result.top3 )
@@ -3817,9 +3898,16 @@ index 00000000..4503c943
 +
 +    wxFileName stock( PATHS::GetStockDataPath(), wxEmptyString );
 +    stock.AppendDir( wxS( "pinpointer" ) );
-+    stock.SetFullName( wxS( "pinpointer-model-v2.json" ) );
++    // The context model first; the older bundle (no cross-pin context) still works.
++    for( const wxString& name : { wxString( wxS( "pinpointer-model-v3.json" ) ), wxString( wxS( "pinpointer-model-v2.json" ) ) } )
++    {
++        stock.SetFullName( name );
 +
-+    return stock.FileExists() ? stock.GetFullPath() : wxString();
++        if( stock.FileExists() )
++            return stock.GetFullPath();
++    }
++
++    return wxString();
 +}
 +
 +
@@ -3837,7 +3925,7 @@ index 00000000..4503c943
 +
 +    if( path.IsEmpty() )
 +    {
-+        m_panel->SetStatus( _( "Model file not found. Install pinpointer-model-v2.json into the KiCad data "
++        m_panel->SetStatus( _( "Model file not found. Install pinpointer-model-v3.json into the KiCad data "
 +                               "directory (pinpointer folder) or set KICAD_PINPOINTER_MODEL." ) );
 +        return false;
 +    }
@@ -5376,10 +5464,10 @@ index 00000000..b41e843d
 +#endif // PIN_POINTER_PLACER_H
 diff --git a/eeschema/pin_pointer/pin_pointer_query.cpp b/eeschema/pin_pointer/pin_pointer_query.cpp
 new file mode 100644
-index 00000000..7a730303
+index 00000000..d4afa268
 --- /dev/null
 +++ b/eeschema/pin_pointer/pin_pointer_query.cpp
-@@ -0,0 +1,461 @@
+@@ -0,0 +1,492 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -5667,6 +5755,7 @@ index 00000000..7a730303
 +        // Same decomposition the offline pipeline applies to a label (family:role[:bucket]).
 +        PP_ATTACHMENT att;
 +        att.label = label;
++        att.ref = facts.ref;
 +        size_t first = label.find( ':' );
 +
 +        if( first == std::string::npos )
@@ -5749,6 +5838,33 @@ index 00000000..7a730303
 +                it->second.push_back( att.label );
 +        }
 +
++        // Cross-pin context: every part on any pin of the chip, once, with the pins it touches and their first function.
++        {
++            const std::string key = m_anchors.CanonicalizePin( aChipKey, toUtf8( pin->GetName() ), toUtf8( pin->GetNumber() ) );
++            const std::vector<std::string> funcs = m_anchors.GetPinFunctions( aChipKey, key );
++
++            for( const PP_ATTACHMENT& att : atts )
++            {
++                auto part = std::find_if( ctx.parts.begin(), ctx.parts.end(),
++                                          [&]( const auto& e ) { return e.first == att.ref; } );
++
++                if( part == ctx.parts.end() )
++                {
++                    ctx.parts.push_back( { att.ref, PP_CHIP_PART() } );
++                    part = ctx.parts.end() - 1;
++                    part->second.label = att.label;
++                }
++
++                PP_CHIP_PART& cp = part->second;
++
++                if( std::find( cp.pins.begin(), cp.pins.end(), key ) == cp.pins.end() )
++                    cp.pins.push_back( key );
++
++                if( !funcs.empty() && std::find( cp.funcs.begin(), cp.funcs.end(), funcs.front() ) == cp.funcs.end() )
++                    cp.funcs.push_back( funcs.front() );
++            }
++        }
++
 +        ctx.pinAttachments.emplace( pin, std::move( atts ) );
 +    }
 +
@@ -5797,6 +5913,9 @@ index 00000000..7a730303
 +
 +    query.attachmentsByPin = ctx->second.byPin;
 +
++    for( const auto& [ref, part] : ctx->second.parts )
++        query.chipParts.push_back( part );
++
 +    // Board summary: every placed non-power part that is not a test point, hole, flag ...
 +    if( !m_boardValid )
 +    {
@@ -5843,10 +5962,10 @@ index 00000000..7a730303
 +}
 diff --git a/eeschema/pin_pointer/pin_pointer_query.h b/eeschema/pin_pointer/pin_pointer_query.h
 new file mode 100644
-index 00000000..6f98dcb4
+index 00000000..877d6ed7
 --- /dev/null
 +++ b/eeschema/pin_pointer/pin_pointer_query.h
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,85 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -5916,6 +6035,7 @@ index 00000000..6f98dcb4
 +    {
 +        std::vector<std::pair<std::string, std::vector<std::string>>> byPin;     ///< canonical pin -> labels
 +        std::unordered_map<const SCH_PIN*, std::vector<PP_ATTACHMENT>> pinAttachments;
++        std::vector<std::pair<std::string, PP_CHIP_PART>> parts;   ///< every part on the chip, by reference, first-seen order
 +    };
 +
 +    CHIP_CONTEXT buildChipContext( const SCH_SYMBOL& aChip, const std::string& aChipKey,

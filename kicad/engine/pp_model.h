@@ -52,6 +52,7 @@ public:
     bool       hasBooster = false;
 
     std::vector<std::string> featureNames;
+    std::vector<std::string> contextVocab;   ///< family:role bag of the cross-pin context features (empty: model has none)
 
     std::set<std::string> suppressLabels;
     std::set<std::string> connectorFriendlyFunctions;

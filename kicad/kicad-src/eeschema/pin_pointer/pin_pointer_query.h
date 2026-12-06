@@ -67,6 +67,7 @@ private:
     {
         std::vector<std::pair<std::string, std::vector<std::string>>> byPin;     ///< canonical pin -> labels
         std::unordered_map<const SCH_PIN*, std::vector<PP_ATTACHMENT>> pinAttachments;
+        std::vector<std::pair<std::string, PP_CHIP_PART>> parts;   ///< every part on the chip, by reference, first-seen order
     };
 
     CHIP_CONTEXT buildChipContext( const SCH_SYMBOL& aChip, const std::string& aChipKey,

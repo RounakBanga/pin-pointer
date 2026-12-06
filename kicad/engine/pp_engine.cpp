@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cmath>
 #include <map>
+#include <set>
 #include <unordered_map>
 
 namespace
@@ -38,6 +39,13 @@ std::string labelRole( const std::string& aLabel )
 std::string labelFamily( const std::string& aLabel )
 {
     return PP_TEXT::Split( aLabel, ':' ).front();
+}
+
+/// family:role (the label's first two segments), as the Python reference defines it
+std::string labelFamilyRole( const std::string& aLabel )
+{
+    auto parts = PP_TEXT::Split( aLabel, ':' );
+    return parts.size() > 1 ? parts[0] + ":" + parts[1] : aLabel;
 }
 
 double flag( bool aValue )
@@ -204,6 +212,51 @@ std::vector<float> PP_ENGINE::BuildFeatureVector( const PP_CANDIDATE& aCandidate
 
     f["filename_is_generic"] = generic;
     f["constraint_ok"] = flag( aCandidate.constraints.ok );
+
+    // Cross-pin context: what the chip's other pins already carry (only for models that ship a vocabulary)
+    if( !m_model.contextVocab.empty() )
+    {
+        const std::string candFr = labelFamilyRole( aCandidate.label );
+        const std::string func = aQuery.pinFunctions.empty() ? std::string() : aQuery.pinFunctions.front();
+        std::set<std::string> sameFuncPins, withLabel, allPins;
+        int                   nExact = 0, nFr = 0;
+        std::map<std::string, int> bag;
+
+        for( const PP_CHIP_PART& p : aQuery.chipParts )
+        {
+            nExact += p.label == aCandidate.label;
+            nFr += labelFamilyRole( p.label ) == candFr;
+            ++bag[labelFamilyRole( p.label )];
+            allPins.insert( p.pins.begin(), p.pins.end() );
+
+            if( !func.empty() && std::find( p.funcs.begin(), p.funcs.end(), func ) != p.funcs.end() )
+            {
+                sameFuncPins.insert( p.pins.begin(), p.pins.end() );
+
+                if( p.label == aCandidate.label )
+                    withLabel.insert( p.pins.begin(), p.pins.end() );
+            }
+        }
+
+        sameFuncPins.erase( aQuery.pinKey );
+        withLabel.erase( aQuery.pinKey );
+        const double nParts = static_cast<double>( aQuery.chipParts.size() );
+
+        f["ctx_n_exact"] = nExact;
+        f["ctx_n_family_role"] = nFr;
+        f["ctx_same_func_pins_with_label"] = static_cast<double>( withLabel.size() );
+        f["ctx_same_func_pins_any"] = static_cast<double>( sameFuncPins.size() );
+        f["ctx_same_func_frac"] = sameFuncPins.empty() ? -1.0 : static_cast<double>( withLabel.size() ) / sameFuncPins.size();
+        f["ctx_chip_parts"] = nParts;
+        f["ctx_chip_pins_loaded"] = static_cast<double>( allPins.size() );
+        f["ctx_label_share"] = nParts > 0 ? nExact / nParts : -1.0;
+
+        for( const std::string& v : m_model.contextVocab )
+        {
+            auto it = bag.find( v );
+            f["ctx_bag:" + v] = it == bag.end() ? 0.0 : it->second;
+        }
+    }
 
     std::vector<float> vec( m_model.featureNames.size(), 0.0f );
 

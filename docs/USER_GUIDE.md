@@ -22,6 +22,8 @@ While it is **Off** the editor does no Pin-Pointer work at all.
 1. Move the pointer onto a pin of a supported chip. A few milliseconds later the panel lists up to three suggestions,
    each with the role of the part (pull-up, bypass ...), how many designs wire it that way ("Seen in N of M designs"), and datasheet notes. The suggestion for the first row is drawn on the canvas as a ghost: part, wires and
    supply symbol exactly where they would go.
+   The order takes into account what the chip already carries on its other pins (a pin that has a pull-up is offered a
+   bypass capacitor first, for example); the percentage is how often designs do it, so it need not be descending.
 2. Hover a row in the panel to preview that suggestion instead.
 3. Place it:
    * press **1**, **2** or **3** with the pointer still on the pin, or
@@ -54,7 +56,7 @@ ESP32 `EN` pin without a pull-up — and datasheet constraints (strapping pins, 
 scripts/build_kicad.sh            # builds the pinned KiCad commit with the patch, installs to ~/.local/kicad-pp
 ```
 
-The model file `pinpointer-model-v2.json` is looked up in `<install>/share/kicad/pinpointer/` or through the
+The model file `pinpointer-model-v3.json` (`pinpointer-model-v2.json` also works) is looked up in `<install>/share/kicad/pinpointer/` or through the
 `KICAD_PINPOINTER_MODEL` environment variable. Start `~/.local/kicad-pp/bin/eeschema`. It does not touch an existing
 distribution KiCad, and it keeps its own settings if you point `KICAD_CONFIG_HOME` somewhere else.
 

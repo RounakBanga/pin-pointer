@@ -56,6 +56,23 @@ static PP_QUERY queryFrom( const json& q )
     for( const json& p : q["board_parts"] )
         out.boardParts.push_back( { p["family"], p["value"], p["lib_id"] } );
 
+    if( q.contains( "chip_parts" ) )
+    {
+        for( const json& cp : q["chip_parts"] )
+        {
+            PP_CHIP_PART part;
+            part.label = cp["label"];
+
+            for( const json& x : cp["pins"] )
+                part.pins.push_back( x );
+
+            for( const json& x : cp["funcs"] )
+                part.funcs.push_back( x );
+
+            out.chipParts.push_back( std::move( part ) );
+        }
+    }
+
     for( const json& h : q["hints"] )
         out.hints.push_back( { h.value( "kind", "" ), h.value( "text", "" ) } );
 
@@ -93,7 +110,7 @@ static std::string g_trace;   ///< mutation numbers applied to the current query
 
 static void mutate( PP_QUERY& q, std::mt19937_64& aRng )
 {
-    const unsigned which = static_cast<unsigned>( aRng() % 14 );
+    const unsigned which = static_cast<unsigned>( aRng() % 17 );
     g_trace += std::to_string( which ) + " ";
 
     switch( which )
@@ -128,6 +145,18 @@ static void mutate( PP_QUERY& q, std::mt19937_64& aRng )
     case 10: q.attachmentsByPin.clear(); break;
     case 11: q.attachmentsByPin.emplace_back( junk( aRng ), std::vector<std::string>{ junk( aRng ), junk( aRng ) } ); break;
     case 12: q.chipFamily = junk( aRng ); break;
+    case 14: q.chipParts.clear(); break;
+    case 15:
+        for( int i = 0; i < 300; ++i )
+            q.chipParts.push_back( { junk( aRng ), { junk( aRng ), junk( aRng ) }, { junk( aRng ) } } );
+        break;
+    case 16:
+        for( auto& p : q.chipParts )
+        {
+            p.label = junk( aRng );
+            p.pins.clear();
+        }
+        break;
     default: q.fileName = junk( aRng ); break;
     }
 }

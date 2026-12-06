@@ -43,6 +43,15 @@ struct PP_ATTACHMENT
     std::string label;   ///< family:role[:value_bucket] or part_key:role
     std::string role;
     std::string family;
+    std::string ref;     ///< reference of the attached part (empty when unknown)
+};
+
+/// One part attached to any pin of the queried chip (cross-pin context of the ranker).
+struct PP_CHIP_PART
+{
+    std::string label;                  ///< label of the part (first seen)
+    std::vector<std::string> pins;      ///< canonical keys of the chip pins it touches
+    std::vector<std::string> funcs;     ///< first function of each of those pins (distinct)
 };
 
 /// A non-power, non-stoplist part of the design (global-context features).
@@ -64,6 +73,8 @@ struct PP_QUERY
     std::vector<PP_ATTACHMENT> netAttachments;   ///< what is already on this pin's net
     std::vector<PP_BOARD_PART> boardParts;
     std::vector<PP_HINT> hints;
+    /// Every part already attached to the chip, once each; read by models that carry a context vocabulary.
+    std::vector<PP_CHIP_PART> chipParts;
     /// pin_key -> labels already attached, for the whole chip (omission detection)
     std::vector<std::pair<std::string, std::vector<std::string>>> attachmentsByPin;
     std::string fileName;

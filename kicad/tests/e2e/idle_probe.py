@@ -69,7 +69,7 @@ def main(sheet, out_path):
     env = dict(os.environ, GDK_BACKEND="x11", KICAD_RUN_FROM_BUILD_DIR="1", KICAD_CONFIG_HOME=str(WORK / "cfg"),
                KICAD_SYMBOL_DIR="/usr/share/kicad/symbols", KICAD10_SYMBOL_DIR="/usr/share/kicad/symbols",
                KICAD11_SYMBOL_DIR="/usr/share/kicad/symbols", KICAD_FOOTPRINT_DIR="/usr/share/kicad/footprints",
-               KICAD_PINPOINTER_MODEL="/home/rounak-banga/pin-pointer/models/v2/pinpointer-model-v2.json",
+               KICAD_PINPOINTER_MODEL="/home/rounak-banga/pin-pointer/models/v3/pinpointer-model-v3.json",
                KICAD_ENABLE_WXTRACE="1")
     log = WORK / "run.log"
     proc = subprocess.Popen([EESCHEMA, str(live)], env=env, stdout=open(log, "w"), stderr=subprocess.STDOUT)

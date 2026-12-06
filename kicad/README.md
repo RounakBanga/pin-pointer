@@ -51,7 +51,7 @@ plan in the repository history.
 
 | Variable | Effect |
 |---|---|
-| `KICAD_PINPOINTER_MODEL` | Path of the model bundle (otherwise `<data dir>/pinpointer/pinpointer-model-v2.json`). |
+| `KICAD_PINPOINTER_MODEL` | Path of the model bundle (otherwise `<data dir>/pinpointer/pinpointer-model-v3.json`, then `-v2.json`). |
 | `KICAD_ENABLE_WXTRACE=1` | Print Pin-Pointer's trace lines (`motion`, `hover`, `suggest`, `query`, `ghost`, `placed`, `refused`). |
 | `KICAD_PINPOINTER_DUMP=<file>` | Diagnostics: write the facts and suggestions for every anchor-chip pin of the loaded sheet to `<file>` as JSON lines, then close the editor. Used by `tests/e2e/dump_sweep.py`. |
 
@@ -60,7 +60,7 @@ plan in the repository history.
 | Check | Command | Result of the last run |
 |---|---|---|
 | Golden parity (300 payloads, 888 feature vectors ...) | `ctest` in the engine build, or `pp_test_parity` | 153,350 checks, 0 failures (also under ASan + UBSan) |
-| Whole-corpus parity (every train and validation event) | `scripts/make_corpus_sweep.py`, then `pp_corpus_sweep` | 265,188 queries, 0 differences, 0 exceptions |
+| Whole-corpus parity (every train and validation event) | `scripts/make_corpus_sweep.py` (v2) / `make_corpus_sweep_v3.py` (context model), then `pp_corpus_sweep` | v2 265,188 and v3 264,700 queries, 0 differences, 0 exceptions |
 | Mutation fuzzing | `pp_fuzz_queries` (ASan / UBSan builds) | 360,000+ mutated queries, no crash or non-finite score |
 | Placement in the real editor | `tests/e2e/place_matrix.py`, `erc_sweep.py` | 96 of 120 placed, 10 deliberate refusals, undo 12/12 |
 | Live facts versus the Python reference | `tests/e2e/dump_sweep.py` | 9,910 pins on 327 real designs: top-3 identical on all |

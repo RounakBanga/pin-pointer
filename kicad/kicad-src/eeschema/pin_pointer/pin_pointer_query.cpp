@@ -285,6 +285,7 @@ std::vector<PP_ATTACHMENT> attachmentsOnNet( NET_RESOLVER& aNets, SCH_PIN* aPin,
         // Same decomposition the offline pipeline applies to a label (family:role[:bucket]).
         PP_ATTACHMENT att;
         att.label = label;
+        att.ref = facts.ref;
         size_t first = label.find( ':' );
 
         if( first == std::string::npos )
@@ -367,6 +368,33 @@ PIN_POINTER_QUERY_BUILDER::CHIP_CONTEXT PIN_POINTER_QUERY_BUILDER::buildChipCont
                 it->second.push_back( att.label );
         }
 
+        // Cross-pin context: every part on any pin of the chip, once, with the pins it touches and their first function.
+        {
+            const std::string key = m_anchors.CanonicalizePin( aChipKey, toUtf8( pin->GetName() ), toUtf8( pin->GetNumber() ) );
+            const std::vector<std::string> funcs = m_anchors.GetPinFunctions( aChipKey, key );
+
+            for( const PP_ATTACHMENT& att : atts )
+            {
+                auto part = std::find_if( ctx.parts.begin(), ctx.parts.end(),
+                                          [&]( const auto& e ) { return e.first == att.ref; } );
+
+                if( part == ctx.parts.end() )
+                {
+                    ctx.parts.push_back( { att.ref, PP_CHIP_PART() } );
+                    part = ctx.parts.end() - 1;
+                    part->second.label = att.label;
+                }
+
+                PP_CHIP_PART& cp = part->second;
+
+                if( std::find( cp.pins.begin(), cp.pins.end(), key ) == cp.pins.end() )
+                    cp.pins.push_back( key );
+
+                if( !funcs.empty() && std::find( cp.funcs.begin(), cp.funcs.end(), funcs.front() ) == cp.funcs.end() )
+                    cp.funcs.push_back( funcs.front() );
+            }
+        }
+
         ctx.pinAttachments.emplace( pin, std::move( atts ) );
     }
 
@@ -414,6 +442,9 @@ std::optional<PP_QUERY> PIN_POINTER_QUERY_BUILDER::Build( const SCH_PIN& aPin, c
     }
 
     query.attachmentsByPin = ctx->second.byPin;
+
+    for( const auto& [ref, part] : ctx->second.parts )
+        query.chipParts.push_back( part );
 
     // Board summary: every placed non-power part that is not a test point, hole, flag ...
     if( !m_boardValid )

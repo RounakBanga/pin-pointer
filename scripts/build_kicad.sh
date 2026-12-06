@@ -32,10 +32,10 @@ cmake --build "$WORK/build" -j "$JOBS"
 cmake --install "$WORK/build"
 
 # The model bundle is looked up here (or through KICAD_PINPOINTER_MODEL).
-install -D -m 0644 "$HERE/models/v2/pinpointer-model-v2.json" "$PREFIX/share/kicad/pinpointer/pinpointer-model-v2.json"
+install -D -m 0644 "$HERE/models/v3/pinpointer-model-v3.json" "$PREFIX/share/kicad/pinpointer/pinpointer-model-v3.json"
 
 cat <<MSG
 
 Installed.  Start it with:
-  KICAD_PINPOINTER_MODEL=$PREFIX/share/kicad/pinpointer/pinpointer-model-v2.json $PREFIX/bin/eeschema <sheet.kicad_sch>
+  KICAD_PINPOINTER_MODEL=$PREFIX/share/kicad/pinpointer/pinpointer-model-v3.json $PREFIX/bin/eeschema <sheet.kicad_sch>
 MSG

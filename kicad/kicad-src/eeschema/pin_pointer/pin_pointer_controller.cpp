@@ -167,6 +167,19 @@ void PIN_POINTER_CONTROLLER::runDump()
 
             line["attach"] = attach;
 
+            // the cross-pin context the model reads: every part on the chip, once (label and the pins it touches)
+            json parts = json::array();
+
+            for( const PP_CHIP_PART& part : query->chipParts )
+            {
+                std::vector<std::string> pins = part.pins;
+                std::sort( pins.begin(), pins.end() );
+                parts.push_back( { { "label", part.label }, { "pins", pins } } );
+            }
+
+            std::sort( parts.begin(), parts.end(), []( const json& a, const json& b ) { return a.dump() < b.dump(); } );
+            line["parts"] = parts;
+
             json top = json::array();
 
             for( const PP_SUGGESTION& s : result.top3 )
@@ -195,9 +208,16 @@ wxString PIN_POINTER_CONTROLLER::FindModelPath()
 
     wxFileName stock( PATHS::GetStockDataPath(), wxEmptyString );
     stock.AppendDir( wxS( "pinpointer" ) );
-    stock.SetFullName( wxS( "pinpointer-model-v2.json" ) );
+    // The context model first; the older bundle (no cross-pin context) still works.
+    for( const wxString& name : { wxString( wxS( "pinpointer-model-v3.json" ) ), wxString( wxS( "pinpointer-model-v2.json" ) ) } )
+    {
+        stock.SetFullName( name );
 
-    return stock.FileExists() ? stock.GetFullPath() : wxString();
+        if( stock.FileExists() )
+            return stock.GetFullPath();
+    }
+
+    return wxString();
 }
 
 
@@ -215,7 +235,7 @@ bool PIN_POINTER_CONTROLLER::EnsureModel()
 
     if( path.IsEmpty() )
     {
-        m_panel->SetStatus( _( "Model file not found. Install pinpointer-model-v2.json into the KiCad data "
+        m_panel->SetStatus( _( "Model file not found. Install pinpointer-model-v3.json into the KiCad data "
                                "directory (pinpointer folder) or set KICAD_PINPOINTER_MODEL." ) );
         return false;
     }

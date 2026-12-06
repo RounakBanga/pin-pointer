@@ -19,15 +19,17 @@
 > 5. **The editor's quality filters cost 10 points of full-label Top-3** (S1+rules 49.1 % to 38.7 % event-weighted on
 >    validation; 46.4 % to 35.9 % external): the earlier headline was measured without them, the editor shows filtered results.
 >
-> Not yet in the editor: the context ranker is frozen (`models/v3-context-removal/`) and confirmed, but the native C++ engine
-> still ships the v2 model. Honest status of every claim: see "What is and is not established" below.
+> **Now in the editor:** the confirmed context ranker (`models/v3-context-removal/`) is exported as
+> `models/v3/pinpointer-model-v3.json` and runs in the native engine; the editor looks for it first. See "The context model in
+> the editor" below, including what changes when KiCad's connectivity replaces the parser's. Honest status of every claim: see
+> "What is and is not established" below.
 
 ## What is and is not established
 | Claim | Evidence | Independent? | Caveat |
 |---|---|---|---|
 | The ML re-ranker in the editor beats a frequency table | **No** (tie on validation, test and external) | external set: yes | stated plainly in the model card |
-| Cross-pin context ranker beats the baseline | external +3.1 pt design-dedup / +7.5 pt event Top-3, intervals above 0 | external set: yes, frozen before scoring; validation alone failed the design criterion by 0.03 pt (see Amendment 1) | hobby/teaching designs; 467 designs; one confirmation |
-| Native C++ engine equals the Python reference | 265,188 queries, 0 differences | same author, same model | equality of two implementations, not correctness |
+| Cross-pin context ranker beats the baseline | external +3.1 pt design-dedup / +7.5 pt event Top-3, intervals above 0; with KiCad's own nets (what the editor feeds it) +2.7 / +7.5 | external set: yes, frozen before scoring; validation alone failed the design criterion (parser nets by 0.03 pt, KiCad nets +1.0 pt, not significant) | hobby/teaching designs; 467 designs; one confirmation |
+| Native C++ engine equals the Python reference | v2: 265,188 queries, 0 differences; context model v3: 264,700 queries, 0 differences, also under UBSan + debug containers (45,760) | same author, same model | equality of two implementations, not correctness |
 | KiCad's own connectivity is the source in the editor | 9,910 pins on 327 designs: identical top-3 | oracle is KiCad itself | single-sheet designs only |
 | Placement is electrically right | KiCad netlist before/after, undo 12/12, ERC delta | KiCad is the oracle | 120 placements, 6 demo sheets |
 | Users find it useful | **not measured** | - | a usability study needs participants (`docs/EVAL_PROTOCOL.md`, section 6 of the plan) |
@@ -64,8 +66,46 @@ point between 50 % and 100 % of the data (learning curve), hierarchical or large
 The family-only robustness check (roles of other parts dropped) keeps +2.1 / +0.8 points; the removal setting explains why
 (the role information is real, not a leak).
 
-**Not done:** the old frozen test split was NOT re-used for this round (no second look was needed). Candidate B is not in the
-editor yet; the usability study has not been run.
+**Not done:** the old frozen test split was NOT re-used for this round (no second look was needed). The usability study has not been run.
+
+## The context model in the editor (2026-12-06)
+
+**Port.** The native engine reads an optional `context` vocabulary from the model bundle and, for models that carry one, builds
+the 8 cross-pin features and the 40-entry family:role bag from the parts already attached to the chip
+(`PP_QUERY::chipParts`, assembled by `PIN_POINTER_QUERY_BUILDER` from KiCad's connectivity). 98 features, 56 trees,
+`models/v3/pinpointer-model-v3.json` (1.5 MB; the 50 base features are unchanged, so the v2 bundle still loads).
+
+**Native equals Python.** `scripts/make_corpus_sweep_v3.py` writes the Python reference payload (hide-by-removal inputs) for
+every train and validation event with context (264,700); `pp_corpus_sweep` replays them: **0 differences, 0 exceptions**
+(mean 1.9 ms per query single-threaded). Under UBSan with libstdc++ debug containers: 45,760 queries replayed with 0 findings and
+36,500 mutated queries (now also mutating the chip context) with no crash or non-finite score. CTest `pp_context_parity` replays
+200 committed payloads (`kicad/engine/tests/golden_v3/`) and runs in CI.
+
+**Live editor versus the Python reference** (`dump_sweep.py`, 327 real designs, 9,910 pins; "facts" now include the chip
+context): where KiCad and the parser see the same facts (2,483 pins) the top-3 and the omission flags are identical on all
+2,483. Where they differ (7,427 pins: KiCad's connectivity differs from the parser's) the top-3 is identical on 3,943 (53 %).
+The context model reads more of the connectivity than the old one, so a connectivity difference now changes suggestions.
+
+**What that difference costs (deployment condition, `scripts/build_kicad_world.py`, `eval_kicad_world.py`).** Events rebuilt
+with nets from `kicad-cli` and with the hidden part removed, scored by the same frozen model (not retrained):
+
+| set | best simple | event Top-3 gain | design Top-3 gain | Top-1 gain |
+|---|---|---|---|---|
+| validation, KiCad nets | B1 | +5.7 pt (3.9 to 7.6) | **+1.0 pt (-0.1 to 2.2)** | +2.3 pt (1.1 to 3.7) |
+| external, KiCad nets | B1 | +7.5 pt (5.7 to 9.3) | +2.7 pt (1.7 to 3.7) | +5.8 pt (4.2 to 7.5) |
+
+On the external set all confirmation criteria still hold in the deployment condition. On validation the design-level gain is not
+distinguishable from zero (the parser-world gain was +1.7), and the Top-1 gain is smaller than with parser nets (+6.1 there).
+So: the model helps in the editor, but the parser-versus-KiCad mismatch costs part of the gain; retraining on KiCad-derived
+events (candidate C) would be the next experiment and has NOT been done.
+
+**Latency (demo sheets, real pointer, `top3_parity.py`).** Model load 61 ms; first hover of a sheet 3-22 ms; warm
+pointer-to-panel median 4.2 ms, p95 5.8 ms, max 9.9 ms (172 hovers); ghost preview alone median 1.4 ms. Slower than the old model
+(1.5 ms median) because more is computed per hover; above the 5 ms p95 target set at the start.
+
+**On screen.** On the demo ESP32 sheet the EN pin now lists "Bypass capacitor" before "Pull-up resistor": that pin already
+carries a pull-up, and the ranker knows what is already on the chip. The percentage shown is how often designs do it ("seen
+in"), not the rank score, so the order is not always descending.
 
 ---
 

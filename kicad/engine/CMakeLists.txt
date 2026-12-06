@@ -62,4 +62,12 @@ if( PP_STANDALONE )
     if( PP_MODEL_FILE )
         add_test( NAME pp_parity COMMAND pp_test_parity ${PP_MODEL_FILE} ${PP_GOLDEN_DIR} )
     endif()
+
+    # The cross-pin context model: 200 complete payloads of the Python reference, replayed through the engine.
+    set( PP_CONTEXT_MODEL_FILE "" CACHE FILEPATH "Context model bundle (models/v3/pinpointer-model-v3.json)" )
+
+    if( PP_CONTEXT_MODEL_FILE )
+        add_test( NAME pp_context_parity
+                  COMMAND pp_corpus_sweep ${PP_CONTEXT_MODEL_FILE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden_v3/cases.ndjson )
+    endif()
 endif()

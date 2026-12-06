@@ -55,6 +55,23 @@ static PP_QUERY queryFrom( const json& q )
     for( const json& p : q["board_parts"] )
         out.boardParts.push_back( { p["family"], p["value"], p["lib_id"] } );
 
+    if( q.contains( "chip_parts" ) )
+    {
+        for( const json& cp : q["chip_parts"] )
+        {
+            PP_CHIP_PART part;
+            part.label = cp["label"];
+
+            for( const json& x : cp["pins"] )
+                part.pins.push_back( x );
+
+            for( const json& x : cp["funcs"] )
+                part.funcs.push_back( x );
+
+            out.chipParts.push_back( std::move( part ) );
+        }
+    }
+
     for( const json& h : q["hints"] )
         out.hints.push_back( { h.value( "kind", "" ), h.value( "text", "" ) } );
 

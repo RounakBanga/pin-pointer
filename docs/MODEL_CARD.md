@@ -29,7 +29,9 @@ vary; the trained statistics contain counts, not schematics. Raw schematics and 
 The shipped v2 model does **not** beat a frequency table (external set, design-deduplicated Top-3: 41.1 % vs 41.3 %).
 A re-ranker with cross-pin context (what the chip's other pins already carry) does, on an independent external set:
 +3.1 points design-deduplicated Top-3 (2.1 to 4.2), +7.5 points event-weighted Top-3, +6.4 points Top-1; frozen in
-`models/v3-context-removal/`, not yet in the editor. Details, protocol and caveats: `docs/RESULTS.md`, `docs/EVAL_PROTOCOL.md`.
+`models/v3-context-removal/` and now the model the editor loads (`models/v3/pinpointer-model-v3.json`); with KiCad's own
+connectivity the confirmed external gain is +2.7 points design-deduplicated Top-3 and +7.5 event-weighted, but on validation
+only +1.0 (not significant) design-level. Details, protocol and caveats: `docs/RESULTS.md`, `docs/EVAL_PROTOCOL.md`.
 The editor's quality filters (suppress low-information labels, one suggestion per family and role) reduce full-label Top-3 by
 about 10 points in exchange for variety.
 

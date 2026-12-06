@@ -10,6 +10,8 @@ Python reference on all 265,188 train and validation queries. Details and every 
 usage: `docs/USER_GUIDE.md`; build: `scripts/build_kicad.sh`.
 
 **Open items**
+- The editor now loads the cross-pin context model (`models/v3`). Parser-versus-KiCad connectivity differences cost part of its gain (validation design-level +1.0 pt, not significant); retraining on KiCad-derived events is the next experiment.
+- Warm hover latency with the context model is 4.2 ms median, p95 5.8 ms (target was p95 < 5 ms).
 - Panel row click is implemented but not covered by the UI tests (the pointer driver cannot send clicks).
 - Label mode invents a net name even when the pin's net already has one (ERC warning `multiple_net_names`).
 - The Python parser reads the symbol's `Reference` property, KiCad the instance reference; three sampled designs disagree (documented in RESULTS.md, not changed because it would change the training data).
