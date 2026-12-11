@@ -96,21 +96,52 @@ def main():
         group.setdefault(e["design_uid"], e["group_id"])
     jobs = [(a.split, uid, g) for uid, g in sorted(group.items())]
     path = ROOT / "data" / "processed" / f"kw_{a.split}.pkl"
-    part = path.with_suffix(".part")
-    state = pickle.load(open(part, "rb")) if part.exists() else {"events": [], "loo": {}, "status": {}}
-    jobs = [j for j in jobs if j[1] not in state["status"]]
-    print(f"{len(jobs)} designs to do", flush=True)
+    shard_dir = path.with_suffix(".shards")            # batches of finished designs: the parent never holds the whole result
+    shard_dir.mkdir(exist_ok=True)
+    status: dict[str, str] = {}
+    for shard in sorted(shard_dir.glob("shard_*.pkl")):
+        with open(shard, "rb") as fh:
+            status.update(pickle.load(fh)["status"])
+    jobs = [j for j in jobs if j[1] not in status]
+    print(f"{len(jobs)} designs to do ({len(status)} done in earlier runs)", flush=True)
+    batch = {"events": [], "loo": {}, "status": {}}
+    n_batch = len(list(shard_dir.glob("shard_*.pkl")))
+
+    def flush():
+        nonlocal batch, n_batch
+        if not batch["status"]:
+            return
+        tmp = shard_dir / f"shard_{n_batch:05d}.tmp"
+        with open(tmp, "wb") as fh:
+            pickle.dump(batch, fh)
+        tmp.replace(shard_dir / f"shard_{n_batch:05d}.pkl")      # atomic: a kill mid-write cannot corrupt a shard
+        n_batch += 1
+        batch = {"events": [], "loo": {}, "status": {}}
+
     with ProcessPoolExecutor(a.workers, initializer=init) as pool:
-        for i, (uid, status, events, loo) in enumerate(pool.map(one, jobs, chunksize=1), 1):
-            state["status"][uid] = status
-            state["events"].extend(events)
-            state["loo"].update(loo)
-            if i % 50 == 0:
-                pickle.dump(state, open(part, "wb"))
-                print(f"{i}/{len(jobs)} {dict(Counter(state['status'].values()))}", flush=True)
-    pickle.dump(state, open(path, "wb"))
-    part.unlink(missing_ok=True)
-    print(f"wrote {path}: {len(state['events'])} events, {dict(Counter(state['status'].values()))}")
+        for i, (uid, st, events, loo) in enumerate(pool.map(one, jobs, chunksize=1), 1):
+            batch["status"][uid] = st
+            batch["events"].extend(events)
+            batch["loo"].update(loo)
+            status[uid] = st
+            if i % 25 == 0:
+                flush()
+                print(f"{i}/{len(jobs)} {dict(Counter(status.values()))}", flush=True)
+    flush()
+    del batch
+    merged = {"events": [], "loo": {}, "status": {}}
+    for shard in sorted(shard_dir.glob("shard_*.pkl")):
+        with open(shard, "rb") as fh:
+            part = pickle.load(fh)
+        merged["events"].extend(part["events"])
+        merged["loo"].update(part["loo"])
+        merged["status"].update(part["status"])
+    with open(path, "wb") as fh:
+        pickle.dump(merged, fh)
+    print(f"wrote {path}: {len(merged['events'])} events, {dict(Counter(merged['status'].values()))}")
+    for shard in shard_dir.glob("shard_*"):
+        shard.unlink()
+    shard_dir.rmdir()
 
 
 if __name__ == "__main__":

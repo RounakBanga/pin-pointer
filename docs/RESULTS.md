@@ -107,6 +107,35 @@ pointer-to-panel median 4.2 ms, p95 5.8 ms, max 9.9 ms (172 hovers); ghost previ
 carries a pull-up, and the ranker knows what is already on the chip. The percentage shown is how often designs do it ("seen
 in"), not the rank score, so the order is not always descending.
 
+## The product as the user sees it: model plus quality filters (2026-12-06, Amendment 3)
+
+Everything above scored the ranking WITHOUT the editor's quality filters. Scored WITH them (KiCad nets, hidden part removed,
+design-deduplicated full-label Top-3, 95 % group-bootstrap intervals), the shipped product lost to a bare frequency table:
+
+| | validation | external |
+|---|---|---|
+| B1 frequency table, no filters | 37.0 % (35.1-38.9) | 40.7 % (38.6-42.8) |
+| B1 with the old filters | 26.7 % | 27.9 % |
+| context model with the old filters (what shipped until now) | **26.9 %** (25.6-28.3) | **29.5 %** (28.0-30.9) |
+| context model with `max2` (two per family:role, same suppress list) | 30.3 % | not scored |
+| context model with the suppress list only | 30.6 % | not scored |
+| **context model, no filters (now shipped)** | **38.1 %** (36.5-39.8) | **43.4 %** (41.3-45.5) |
+
+So until this commit the editor showed suggestions that scored 10-11 points BELOW a plain frequency table; the earlier
+"ML helps" result was true of the ranking, not of what the user saw. The filters suppress `connector:header_breakout` (15 % of
+validation events, a real and very common attachment), `other:other` and two "unknown value" labels, and allow one suggestion per
+family:role. The pre-registered rule accepted a loss of at most 2.0 points against no filter; every filtered policy lost 7 to 11,
+so the rule selects `none` and the product now ships without filters (`configs/suggest_filters.yaml`, exported into the bundle).
+Confirmation on the external set (scored once, KiCad nets, paired against the unfiltered frequency table): the old shipped
+product was 11.2 points BELOW it on design-deduplicated Top-3 (-13.1 to -9.4) and 2.6 below on event-weighted Top-3; the
+context model without filters is 2.7 points ABOVE it (1.7 to 3.7) design-level and 7.5 above (5.7 to 9.3) event-weighted
+(`results/filters_external.*`). With the old filters applied to both, the context model still led by 1.5 points (0.6 to 2.5):
+the ranking was always better, the filters threw the advantage away.
+
+**Honest caveat.** The metric counts a pin header or an unnamed part as a correct answer, which is what designers do, but a user may
+find "pin header" or "~ peripheral" suggestions on every GPIO less useful than a capacitor. The metric cannot value variety or
+usefulness; only a user study can (not run). The old behaviour is one config edit away (see the header of that file).
+
 ---
 
 # Frozen test set evaluation (v1 model, 2026-11-30)

@@ -1,13 +1,16 @@
-# Suggestion quality filters & diversity settings (§10)
+# Suggestion quality filters & diversity settings (§10).
+#
+# Since 2026-12-06 the shipped policy is "none": no suppression and no diversity limit.  Reason (docs/EVAL_PROTOCOL.md,
+# Amendment 3): on exact-label Top-3 the old policy (suppress the four labels below + one suggestion per family:role) lost
+# 10-11 design-deduplicated points against a bare frequency table; the pre-registered rule accepts at most 2.0 points, and every
+# alternative (max two per family:role, suppress list only) lost 7+.  Results: results/filters_val.md, results/filters_external.md.
+#
+# To bring the filters back, restore these values and re-export the bundle (scripts/export_context_model.py):
+#   suppress_labels: ["other:other", "connector:header_breakout", "resistor:series:unknown", "capacitor:bypass_to_gnd:unknown"]
+#   max_per_family_role: 1
+suppress_labels: []
 
-# Low-information labels suppressed on general GPIO/signal pins
-suppress_labels:
-  - "other:other"
-  - "connector:header_breakout"
-  - "resistor:series:unknown"
-  - "capacitor:bypass_to_gnd:unknown"
-
-# Pin function classes where connectors ARE genuinely expected
+# Pin function classes where connectors ARE genuinely expected (only relevant when suppress_labels contains connectors)
 connector_friendly_functions:
   - "usb_dp"
   - "usb_dm"
@@ -19,5 +22,5 @@ connector_friendly_functions:
   - "power_out"
   - "ground"
 
-# Diversity: max candidates sharing the same (family, role) in top-3
-max_per_family_role: 1
+# Diversity: max candidates sharing the same (family, role) in top-3 (99 = no limit)
+max_per_family_role: 99
