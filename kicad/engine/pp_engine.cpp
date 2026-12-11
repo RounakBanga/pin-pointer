@@ -55,16 +55,12 @@ double flag( bool aValue )
 } // namespace
 
 
-std::vector<float> PP_ENGINE::BuildFeatureVector( const PP_CANDIDATE& aCandidate, const PP_QUERY& aQuery ) const
+typedef std::unordered_map<std::string, double> FEATURE_MAP;
+
+
+/// Features that depend only on the query (pin functions, the net, the board, the file name): computed once per hover.
+void PP_ENGINE::queryFeatures( const PP_QUERY& aQuery, FEATURE_MAP& f ) const
 {
-    std::unordered_map<std::string, double> f;
-
-    // Stage 1 statistics
-    f["p_seen"] = aCandidate.pSeen;
-    f["log_n_support"] = std::log1p( static_cast<double>( aCandidate.nSupport ) );
-    f["backoff_level"] = aCandidate.backoffLevel;
-    f["rank_in_shortlist"] = aCandidate.rank;
-
     // Target pin function flags
     static const std::map<std::string, std::string> funcToFlag = {
         { "gpio", "is_gpio" },          { "adc", "is_adc" },           { "dac", "is_dac" },
@@ -86,26 +82,6 @@ std::vector<float> PP_ENGINE::BuildFeatureVector( const PP_CANDIDATE& aCandidate
         if( it != funcToFlag.end() )
             f[it->second] = 1.0;
     }
-
-    // Candidate features
-    const std::string family = labelFamily( aCandidate.label );
-    const std::string role = labelRole( aCandidate.label );
-
-    f["cand_is_resistor"] = flag( family == "resistor" );
-    f["cand_is_capacitor"] = flag( family == "capacitor" );
-    f["cand_is_inductor"] = flag( family == "inductor" || family == "ferrite" );
-    f["cand_is_diode"] = flag( family == "diode" || family == "tvs_esd" );
-    f["cand_is_ic"] = flag( family == "ic" || family == "sensor" || family == "module" );
-    f["cand_is_connector"] = flag( family == "connector" );
-    f["cand_is_crystal"] = flag( family == "crystal" );
-    f["cand_is_switch"] = flag( family == "switch" );
-    f["cand_is_led"] = flag( family == "led" );
-    f["cand_role_pullup"] = flag( role == "pullup" );
-    f["cand_role_pulldown"] = flag( role == "pulldown" );
-    f["cand_role_series"] = flag( role == "series" );
-    f["cand_role_bypass"] = flag( role == "bypass_to_gnd" || role == "bypass" );
-    f["cand_role_peripheral"] = flag( PP_TEXT::StartsWith( role, "peripheral" ) );
-    f["cand_role_clock"] = flag( role == "clock_source" );
 
     // Local context
     bool hasPullup = false, hasCap = false, adjI2s = false, adjSpi = false, adjUart = false;
@@ -173,6 +149,52 @@ std::vector<float> PP_ENGINE::BuildFeatureVector( const PP_CANDIDATE& aCandidate
     f["board_n_parts"] = static_cast<double>( aQuery.boardParts.size() );
     f["board_n_ics"] = nIcs;
 
+    double generic = 1.0;
+
+    for( const PP_HINT& h : aQuery.hints )
+    {
+        if( h.kind == "filename" )
+        {
+            std::string name = PP_TEXT::ReplaceAll( PP_TEXT::ReplaceAll( PP_TEXT::Lower( h.text ), ".kicad_sch", "" ), ".sch", "" );
+            generic = flag( name == "main" || name == "board" || name == "untitled" || name == "schematic"
+                            || name == "sheet" || name == "test" || name == "new" || name.empty() );
+            break;
+        }
+    }
+
+    f["filename_is_generic"] = generic;
+}
+
+
+/// Features of one candidate (Stage 1 statistics, its label, hint similarity, constraints, cross-pin context).
+void PP_ENGINE::candidateFeatures( const PP_CANDIDATE& aCandidate, const PP_QUERY& aQuery, FEATURE_MAP& f ) const
+{
+    // Stage 1 statistics
+    f["p_seen"] = aCandidate.pSeen;
+    f["log_n_support"] = std::log1p( static_cast<double>( aCandidate.nSupport ) );
+    f["backoff_level"] = aCandidate.backoffLevel;
+    f["rank_in_shortlist"] = aCandidate.rank;
+
+    // Candidate features
+    const std::string family = labelFamily( aCandidate.label );
+    const std::string role = labelRole( aCandidate.label );
+
+    f["cand_is_resistor"] = flag( family == "resistor" );
+    f["cand_is_capacitor"] = flag( family == "capacitor" );
+    f["cand_is_inductor"] = flag( family == "inductor" || family == "ferrite" );
+    f["cand_is_diode"] = flag( family == "diode" || family == "tvs_esd" );
+    f["cand_is_ic"] = flag( family == "ic" || family == "sensor" || family == "module" );
+    f["cand_is_connector"] = flag( family == "connector" );
+    f["cand_is_crystal"] = flag( family == "crystal" );
+    f["cand_is_switch"] = flag( family == "switch" );
+    f["cand_is_led"] = flag( family == "led" );
+    f["cand_role_pullup"] = flag( role == "pullup" );
+    f["cand_role_pulldown"] = flag( role == "pulldown" );
+    f["cand_role_series"] = flag( role == "series" );
+    f["cand_role_bypass"] = flag( role == "bypass_to_gnd" || role == "bypass" );
+    f["cand_role_peripheral"] = flag( PP_TEXT::StartsWith( role, "peripheral" ) );
+    f["cand_role_clock"] = flag( role == "clock_source" );
+
     // Name hints (only when the model ships profiles)
     double simDesc = 0.0, simProfile = 0.0;
 
@@ -197,20 +219,6 @@ std::vector<float> PP_ENGINE::BuildFeatureVector( const PP_CANDIDATE& aCandidate
     f["hint_sim_desc"] = simDesc;
     f["hint_sim_profile"] = simProfile;
 
-    double generic = 1.0;
-
-    for( const PP_HINT& h : aQuery.hints )
-    {
-        if( h.kind == "filename" )
-        {
-            std::string name = PP_TEXT::ReplaceAll( PP_TEXT::ReplaceAll( PP_TEXT::Lower( h.text ), ".kicad_sch", "" ), ".sch", "" );
-            generic = flag( name == "main" || name == "board" || name == "untitled" || name == "schematic"
-                            || name == "sheet" || name == "test" || name == "new" || name.empty() );
-            break;
-        }
-    }
-
-    f["filename_is_generic"] = generic;
     f["constraint_ok"] = flag( aCandidate.constraints.ok );
 
     // Cross-pin context: what the chip's other pins already carry (only for models that ship a vocabulary)
@@ -258,6 +266,11 @@ std::vector<float> PP_ENGINE::BuildFeatureVector( const PP_CANDIDATE& aCandidate
         }
     }
 
+}
+
+
+std::vector<float> PP_ENGINE::assembleVector( const FEATURE_MAP& f ) const
+{
     std::vector<float> vec( m_model.featureNames.size(), 0.0f );
 
     for( size_t i = 0; i < m_model.featureNames.size(); ++i )
@@ -269,6 +282,17 @@ std::vector<float> PP_ENGINE::BuildFeatureVector( const PP_CANDIDATE& aCandidate
     }
 
     return vec;
+}
+
+
+
+
+std::vector<float> PP_ENGINE::BuildFeatureVector( const PP_CANDIDATE& aCandidate, const PP_QUERY& aQuery ) const
+{
+    FEATURE_MAP f;
+    queryFeatures( aQuery, f );
+    candidateFeatures( aCandidate, aQuery, f );
+    return assembleVector( f );
 }
 
 
@@ -342,9 +366,14 @@ PP_RESULT PP_ENGINE::Suggest( const PP_QUERY& aQuery ) const
 
     if( m_model.hasBooster && !filtered.empty() )
     {
+        FEATURE_MAP base;
+        queryFeatures( aQuery, base );
+
         for( PP_CANDIDATE& c : filtered )
         {
-            c.rerankScore = m_model.booster.Predict( BuildFeatureVector( c, aQuery ) );
+            FEATURE_MAP f = base;
+            candidateFeatures( c, aQuery, f );
+            c.rerankScore = m_model.booster.Predict( assembleVector( f ) );
             c.hasRerank = true;
         }
 

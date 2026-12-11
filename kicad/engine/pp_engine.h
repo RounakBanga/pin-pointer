@@ -23,6 +23,7 @@
 #include "pp_model.h"
 #include "pp_types.h"
 
+#include <unordered_map>
 #include <vector>
 
 /**
@@ -45,6 +46,12 @@ public:
                                                   const std::vector<std::string>& aPinFunctions ) const;
 
 private:
+    typedef std::unordered_map<std::string, double> FEATURE_MAP;
+
+    void queryFeatures( const PP_QUERY& aQuery, FEATURE_MAP& aFeatures ) const;
+    void candidateFeatures( const PP_CANDIDATE& aCandidate, const PP_QUERY& aQuery, FEATURE_MAP& aFeatures ) const;
+    std::vector<float> assembleVector( const FEATURE_MAP& aFeatures ) const;
+
     const PP_MODEL& m_model;
 };
 

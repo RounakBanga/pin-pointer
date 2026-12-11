@@ -6119,5 +6119,7 @@
     "ESP32-WROOM-32"
    ]
   }
- ]
+ ],
+ "events_canonical_sha256": "2377509ee167d0f69788af84652e51fd0786f82d503273b80dd6afaabaf5d122",
+ "events_canonical_note": "added 2026-12-11: portable hash (canonical JSON) of the same frozen events; the rebuilt events from the raw files match the frozen pickle"
 }

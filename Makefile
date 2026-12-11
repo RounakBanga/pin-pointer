@@ -1,4 +1,4 @@
-.PHONY: test ingest build train app serve demo
+.PHONY: test ingest build train app serve demo verify verify-rescore
 
 test:
 	pytest -v
@@ -20,3 +20,9 @@ serve:
 
 lint:
 	ruff check src tests
+
+verify:
+	python3 scripts/verify_claims.py --fetch
+
+verify-rescore:
+	python3 scripts/verify_claims.py --fetch --rescore

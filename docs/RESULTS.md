@@ -99,11 +99,12 @@ distinguishable from zero (the parser-world gain was +1.7), and the Top-1 gain i
 So: the model helps in the editor, but the parser-versus-KiCad mismatch costs part of the gain; retraining on KiCad-derived
 events (candidate C) would be the next experiment and has NOT been done.
 
-**Latency (demo sheets, real pointer, `top3_parity.py`).** Model load 61 ms; first hover of a sheet 3-22 ms; warm
-pointer-to-panel median 4.2 ms, p95 5.8 ms, max 9.9 ms (172 hovers); ghost preview alone median 1.4 ms. Slower than the old model
-(1.5 ms median) because more is computed per hover; above the 5 ms p95 target set at the start.
+**Latency (demo sheets, real pointer, `top3_parity.py`).** Model load 61 ms; first hover of a sheet 3-22 ms. First measurement of
+the context model: warm pointer-to-panel median 4.2 ms, p95 5.8 ms (target p95 < 5 ms missed). After computing the query-only
+features once per hover (see below): median 3.6 ms, p95 4.9 ms, max 8.8 ms (173 hovers), target met by a small margin; the
+old model was 1.5 ms. Ghost preview alone median 1.4 ms.
 
-**On screen.** On the demo ESP32 sheet the EN pin now lists "Bypass capacitor" before "Pull-up resistor": that pin already
+**On screen.** With the filters off (see above), on the demo ESP32 sheet the EN pin lists "Bypass capacitor" before "Pull-up resistor": that pin already
 carries a pull-up, and the ranker knows what is already on the chip. The percentage shown is how often designs do it ("seen
 in"), not the rank score, so the order is not always descending.
 
@@ -135,6 +136,17 @@ the ranking was always better, the filters threw the advantage away.
 **Honest caveat.** The metric counts a pin header or an unnamed part as a correct answer, which is what designers do, but a user may
 find "pin header" or "~ peripheral" suggestions on every GPIO less useful than a capacitor. The metric cannot value variety or
 usefulness; only a user study can (not run). The old behaviour is one config edit away (see the header of that file).
+
+## Retraining on KiCad's own nets (candidate C, Amendment 4): not adopted
+Same recipe as candidate B, trained on events and hide-by-removal context built from `kicad-cli` nets (223,761 events from 1,757
+designs; 1,384 fully from KiCad, the rest fell back to the parser's nets). Development, validation with KiCad nets: C minus B
++0.5 pt design Top-3 (0.1 to 0.9), +0.7 pt event Top-3 (0.1 to 1.3). Scored once on the external set with KiCad nets: C minus B
++0.3 pt design Top-3 (0.1 to 0.5), -0.0 pt event Top-3 (-0.6 to 0.5): below the pre-registered +1.0 point threshold, so **B stays**
+(`results/candidate_c_external.json`, `models/v3-context-kicad/` kept for the record). The parser-versus-KiCad mismatch is therefore
+not what limits the design-level gain on validation; the model's information is the limit.
+
+**Engine speed.** Query-only features (pin functions, board summary, net) are now computed once per hover instead of once per
+candidate: `Suggest()` mean 0.77 ms on the golden set (1.35 ms before), same outputs (153,350 golden checks, 0 failures).
 
 ---
 
