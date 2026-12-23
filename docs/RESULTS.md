@@ -24,6 +24,52 @@
 > the editor" below, including what changes when KiCad's connectivity replaces the parser's. Honest status of every claim: see
 > "What is and is not established" below.
 
+## Round of 2026-12-23: a sheet that is still being drawn (protocol Amendment 5)
+
+Using the editor on a bare ESP32 showed faults no earlier measurement could: every evaluation event came from a COMPLETE
+design with one part removed. A second EN pull-up was offered first, rarely used parts led some pins, the supply warning
+never cleared and the flash pins were not refused.
+
+**Sparse condition** (validation, 45,831 events; only 0, 2 or 5 other parts of the chip kept; design-deduplicated):
+
+| System | complete Top-3 | sparse Top-3 | sparse Top-1 | sparse weak-first |
+|---|---|---|---|---|
+| frequency order (no context model) | 37.2 | 37.2 | 19.4 | 0.0 % |
+| context ranker (previous product) | 38.9 | 36.0 | 18.3 | 7.5 % |
+| **frequency order below 6 parts, ranker above (adopted)** | 38.9 | 37.2 | 19.4 | 0.0 % |
+| ranker retrained with sparse contexts (rejected) | 38.8 | 37.3 | 19.4 | 3.7 % |
+
+The context ranker was worse than plain counting on a nearly empty sheet. The retrained ranker missed the pre-registered
+bar on complete designs by 0.05 point (event Top-3) and stays out (`models/v3-context-sparse/`). "Weak-first" is the share
+of events whose first suggestion has under a third of the share of the commonest one. All rows: `results/sparse_val.md`.
+
+**Two rules.** Moving a second pull-up (pull-down) to the end on signal pins that already have one: design Top-3 +0.2.
+Moving parts the editor cannot place ("other", unnamed) to the end: -0.4 (the measured price of not showing them first).
+
+**The shipped product on the external set.** A re-measurement, not a confirmation: that set was already used to decide on
+the context ranker.
+
+| KiCad's nets, Top-3 | each design counted once | every placement | Top-1, designs once |
+|---|---|---|---|
+| frequency table B1 | 40.7 (38.6 to 42.8) | 45.7 (43.0 to 48.3) | 22.5 |
+| shipped | 42.8 (40.6 to 44.9) | 52.5 (50.1 to 54.9) | 24.9 |
+| difference | +2.2 (+1.1 to +3.2) | +6.8 (+5.0 to +8.6) | +2.4 (+1.4 to +3.4) |
+
+Both nets and intervals: `results/shipped_external.md`.
+
+**Data faults fixed** (not model changes): the supply-pin warning now accepts either name of the pin (`VDD` on KiCad's
+symbol, `3V3` elsewhere); the ESP32 flash rule now matches the names on KiCad's symbol (`SCK/CLK`, `SD0` ...), so those
+pins get a "leave it unconnected" message instead of suggestions.
+
+**Stale connections after opening a file.** On an older-format design with a sub-sheet, KiCad (this development build)
+opened with a connection index that did not know the pins on screen: every pin looked unconnected until the first edit, so
+suggestions ignored what was wired and warnings claimed parts were missing. The editor now notices a pin with no entry and
+rebuilds the index once (connectivity only; the schematic is not modified). The 2026-12-05 live comparison saw this on 42
+of 10,031 pins (one design), so its figures stand. Whether stock KiCad shows the same was not checked.
+
+**Measurement note.** The laptop's memory returned single flipped bits on reads of the 0.5 GB event files until a reboot.
+The numbers in this section were computed after it, with each input read twice and compared by hash.
+
 ## What is and is not established
 | Claim | Evidence | Independent? | Caveat |
 |---|---|---|---|
@@ -31,7 +77,8 @@
 | Cross-pin context ranker beats the baseline | external +3.1 pt design-dedup / +7.5 pt event Top-3, intervals above 0; with KiCad's own nets (what the editor feeds it) +2.7 / +7.5 | external set: yes, frozen before scoring; validation alone failed the design criterion (parser nets by 0.03 pt, KiCad nets +1.0 pt, not significant) | hobby/teaching designs; 467 designs; one confirmation |
 | Native C++ engine equals the Python reference | v2: 265,188 queries, 0 differences; context model v3: 264,700 queries, 0 differences, also under UBSan + debug containers (45,760) | same author, same model | equality of two implementations, not correctness |
 | KiCad's own connectivity is the source in the editor | 9,910 pins on 327 designs: identical top-3 | oracle is KiCad itself | single-sheet designs only |
-| Placement is electrically right | KiCad netlist before/after, undo 12/12, ERC delta | KiCad is the oracle | 120 placements, 6 demo sheets |
+| Placement is electrically right | KiCad netlist before/after, undo, ERC delta; re-run 2026-12-23 on 91 cases: netlist intact in all 78 saved placements, undo 7/7 | KiCad is the oracle | 7 sheets; new open pins and off-grid wires from off-grid chip pins still raise ERC items |
+| On a nearly empty sheet the order is no worse than plain counting | validation, sparse condition, rule written first | no: same author, validation only | simulated by dropping parts at random |
 | Users find it useful | **not measured** | - | a usability study needs participants (`docs/EVAL_PROTOCOL.md`, section 6 of the plan) |
 
 ## Round of 2026-12-06: the protocol, the external set and the candidates

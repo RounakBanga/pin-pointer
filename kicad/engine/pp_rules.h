@@ -38,9 +38,10 @@ class PP_RULES
 public:
     struct CONSTRAINT
     {
-        std::string pin;
-        std::string type;
-        std::string description;
+        std::string              pin;
+        std::string              type;
+        std::string              description;
+        std::vector<std::string> aliases;   ///< other names symbol libraries give the pin
     };
 
     struct EXPECTED
@@ -50,6 +51,7 @@ public:
         std::string            description;
         std::optional<double>  prevalenceExpected;
         std::string            severity = "warning";
+        std::vector<std::string> aliases;
     };
 
     struct CHIP_RULES
@@ -69,6 +71,9 @@ public:
 
     CHECK CheckPinConstraints( const std::string& aChipKey, const std::string& aPinKey,
                                const std::string& aLabel ) const;
+
+    /// Why nothing at all should be connected to this pin (empty for an ordinary pin).
+    std::vector<std::string> PinWarnings( const std::string& aChipKey, const std::string& aPinKey ) const;
 
     /// Drop candidates that violate hard constraints and attach the constraint notes.
     std::vector<PP_CANDIDATE> FilterAndAnnotate( const std::string& aChipKey, const std::string& aPinKey,

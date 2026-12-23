@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..rules.engine import RulesEngine
+from ..rules.engine import RulesEngine, rule_pins
 from ..stage1.shortlist import Stage1Model
 
 
@@ -36,7 +36,7 @@ def detect_omissions(
             if not pin or not expected or pin in nc_pins:
                 continue
 
-            existing = pin_attachments.get(pin, [])
+            existing = [lbl for name in rule_pins(exp) for lbl in pin_attachments.get(name, [])]
             if _is_satisfied(expected, existing):
                 continue
 

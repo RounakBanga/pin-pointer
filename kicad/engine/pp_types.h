@@ -141,6 +141,8 @@ struct PP_RESULT
     bool        abstain = false;
     std::vector<PP_SUGGESTION> top3;
     std::vector<PP_FLAG> flags;
+    std::vector<std::string> pinWarnings;   ///< why nothing should be connected here (flash pins)
+    bool        contextRanked = false;      ///< the order reflects the other parts on the sheet
     double      latencyMs = 0.0;
 };
 

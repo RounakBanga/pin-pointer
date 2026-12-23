@@ -1,4 +1,4 @@
-# Model card — Pin-Pointer suggestion model (v2)
+# Model card — Pin-Pointer suggestion models
 
 ## What it does
 Given a pin of one of five anchor chips (ESP32-WROOM-32, ATmega328P, STM32F103, RP2040, AMS1117) and what is already
@@ -34,6 +34,16 @@ connectivity the confirmed external gain is +2.7 points design-deduplicated Top-
 only +1.0 (not significant) design-level. Details, protocol and caveats: `docs/RESULTS.md`, `docs/EVAL_PROTOCOL.md`.
 The editor's quality filters (suppress low-information labels, one suggestion per family and role) reduce full-label Top-3 by
 about 10 points in exchange for variety.
+
+## What the editor runs (2026-12-23)
+
+1. Stage 1 counts, datasheet rules.
+2. If the chip already carries **6 or more** parts: the cross-pin context ranker (LightGBM, 56 trees, 98 features).
+   Below that, frequency order: the ranker was trained on complete designs and was worse than counting on sparse ones.
+3. A second pull-up or pull-down goes last on a signal pin that has one; parts that cannot be placed go last.
+
+On the external set with KiCad's nets this is 42.8 % design-deduplicated and 52.5 % event-weighted Top-3 (frequency table:
+40.7 % and 45.7 %). See `docs/RESULTS.md`, round of 2026-12-23. The table below is the older v2 model.
 
 ## Accuracy (frozen test split, evaluated once, 95 % group-bootstrap intervals)
 | System | Top-1 | Top-3 |

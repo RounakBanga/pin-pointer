@@ -349,6 +349,58 @@ std::vector<PP_CANDIDATE> PP_ENGINE::FilterAndDiversify( const std::vector<PP_CA
 }
 
 
+void PP_ENGINE::Demote( std::vector<PP_CANDIDATE>& aCandidates, const PP_QUERY& aQuery )
+{
+    auto familyRole = []( const std::string& aLabel )
+    {
+        std::vector<std::string> parts = PP_TEXT::Split( aLabel, ':' );
+        return parts.size() > 1 ? parts[0] + ":" + parts[1] : parts[0];
+    };
+
+    auto isPull = []( const std::string& aKind )
+    {
+        return aKind == "resistor:pullup" || aKind == "resistor:pulldown";
+    };
+
+    bool power = false;
+
+    for( const std::string& func : aQuery.pinFunctions )
+        power = power || func == "power_in" || func == "power_out" || func == "ground";
+
+    std::string name = aQuery.pinKey;
+    std::transform( name.begin(), name.end(), name.begin(), []( unsigned char c ) { return std::toupper( c ); } );
+
+    for( const char* supply : { "VDD", "VCC", "VSS", "GND", "VBAT", "VIN", "VOUT", "3V3", "5V" } )
+        power = power || name.find( supply ) != std::string::npos;
+
+    std::set<std::string> present;
+
+    if( !power )
+    {
+        for( const PP_ATTACHMENT& att : aQuery.netAttachments )
+        {
+            std::string kind = familyRole( att.label );
+
+            if( isPull( kind ) )
+                present.insert( kind );
+        }
+    }
+
+    if( !present.empty() )
+    {
+        std::stable_partition( aCandidates.begin(), aCandidates.end(),
+                               [&]( const PP_CANDIDATE& c ) { return !present.count( familyRole( c.label ) ); } );
+    }
+
+    std::stable_partition( aCandidates.begin(), aCandidates.end(),
+                           []( const PP_CANDIDATE& c )
+                           {
+                               std::string family = PP_TEXT::Split( c.label, ':' )[0];
+                               return !( family.empty() || family == "~" || family == "other" );
+                           } );
+}
+
+
 PP_RESULT PP_ENGINE::Suggest( const PP_QUERY& aQuery ) const
 {
     auto t0 = std::chrono::steady_clock::now();
@@ -358,14 +410,21 @@ PP_RESULT PP_ENGINE::Suggest( const PP_QUERY& aQuery ) const
     result.chipKey = aQuery.chipKey;
     result.pin = aQuery.pinKey;
     result.functions = aQuery.pinFunctions;
+    result.pinWarnings = m_model.rules.PinWarnings( aQuery.chipKey, aQuery.pinKey );
 
     std::vector<PP_CANDIDATE> shortlist =
             m_model.stage1.Predict( aQuery.chipKey, aQuery.chipFamily, aQuery.pinKey, aQuery.pinFunctions );
 
     std::vector<PP_CANDIDATE> filtered = m_model.rules.FilterAndAnnotate( aQuery.chipKey, aQuery.pinKey, shortlist );
 
-    if( m_model.hasBooster && !filtered.empty() )
+    // A context ranker was trained on complete designs: on a sheet that is still nearly empty, frequency order is
+    // the better guide (docs/EVAL_PROTOCOL.md, Amendment 5).
+    const bool contextReady = m_model.contextVocab.empty()
+                              || static_cast<int>( aQuery.chipParts.size() ) >= m_model.contextMinParts;
+
+    if( m_model.hasBooster && !filtered.empty() && contextReady )
     {
+        result.contextRanked = !m_model.contextVocab.empty();
         FEATURE_MAP base;
         queryFeatures( aQuery, base );
 
@@ -385,6 +444,7 @@ PP_RESULT PP_ENGINE::Suggest( const PP_QUERY& aQuery ) const
     }
 
     filtered = FilterAndDiversify( filtered, aQuery.pinFunctions );
+    Demote( filtered, aQuery );
 
     result.abstain = filtered.empty();
 

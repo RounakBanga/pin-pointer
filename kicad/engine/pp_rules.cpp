@@ -61,6 +61,10 @@ bool isSatisfied( const std::string& aExpected, const std::vector<std::string>& 
 
     return false;
 }
+bool namesPin( const std::string& aPin, const std::vector<std::string>& aAliases, const std::string& aPinKey )
+{
+    return aPin == aPinKey || std::find( aAliases.begin(), aAliases.end(), aPinKey ) != aAliases.end();
+}
 } // namespace
 
 
@@ -83,7 +87,7 @@ PP_RULES::CHECK PP_RULES::CheckPinConstraints( const std::string& aChipKey, cons
 
     for( const CONSTRAINT& rule : it->second.constraints )
     {
-        if( rule.pin != aPinKey )
+        if( !namesPin( rule.pin, rule.aliases, aPinKey ) )
             continue;
 
         std::string desc = rule.description.empty() ? rule.type : rule.description;
@@ -116,6 +120,24 @@ PP_RULES::CHECK PP_RULES::CheckPinConstraints( const std::string& aChipKey, cons
     }
 
     return result;
+}
+
+
+std::vector<std::string> PP_RULES::PinWarnings( const std::string& aChipKey, const std::string& aPinKey ) const
+{
+    std::vector<std::string> warnings;
+    auto                     it = m_chips.find( aChipKey );
+
+    if( it == m_chips.end() )
+        return warnings;
+
+    for( const CONSTRAINT& rule : it->second.constraints )
+    {
+        if( rule.type == "flash_reserved" && namesPin( rule.pin, rule.aliases, aPinKey ) )
+            warnings.push_back( rule.description.empty() ? rule.type : rule.description );
+    }
+
+    return warnings;
 }
 
 
@@ -172,7 +194,15 @@ std::vector<PP_FLAG> PP_RULES::DetectOmissions(
             if( exp.pin.empty() || exp.attachment.empty() )
                 continue;
 
-            if( isSatisfied( exp.attachment, existingFor( exp.pin ) ) )
+            std::vector<std::string> existing = existingFor( exp.pin );
+
+            for( const std::string& alias : exp.aliases )
+            {
+                const std::vector<std::string>& more = existingFor( alias );
+                existing.insert( existing.end(), more.begin(), more.end() );
+            }
+
+            if( isSatisfied( exp.attachment, existing ) )
                 continue;
 
             seen.insert( { exp.pin, exp.attachment } );

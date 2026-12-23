@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QApplication
 from pinpointer.kicad.live_sync import KicadWindow
 from pinpointer.parse import parse_schematic
 from pinpointer.service.engine import PinPointerEngine, collect_chip_pin_attachments, export_kicad_svg
+from tests._data import needs_models
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "tests" / "data"
@@ -137,6 +138,7 @@ def test_hover_requires_being_on_a_pin(qapp, design):
         live.stop()
 
 
+@needs_models
 def test_card_lifecycle_and_click(qapp, tmp_path, monkeypatch):
     """Card appears on hover, survives the pointer travelling to it, hides when away, click copies."""
     import pinpointer.desktop.main_window as mw
@@ -202,6 +204,7 @@ def test_card_lifecycle_and_click(qapp, tmp_path, monkeypatch):
     win.close()
 
 
+@needs_models
 def test_hover_before_models_loaded_shows_card_once_ready(qapp, tmp_path, monkeypatch):
     import pinpointer.desktop.main_window as mw
 
@@ -248,6 +251,7 @@ def test_request_kicad_revert_paths(monkeypatch):
     assert ls.kicad_has_unsaved("/x/y.kicad_sch") is True
 
 
+@needs_models
 def test_unsaved_kicad_edits_block_writes_and_undo(qapp, tmp_path, monkeypatch):
     """Never overwrite or revert a file while KiCad holds unsaved edits."""
     import pinpointer.desktop.main_window as mw
@@ -317,6 +321,7 @@ def _paste_window(qapp, tmp_path):
 
 
 @pytest.mark.parametrize("pasted,expect", [(True, "click to place"), (False, "ctrl+v")])
+@needs_models
 def test_default_click_pastes_into_kicad_without_touching_the_file(qapp, tmp_path, monkeypatch, pasted, expect):
     """Default accept: no file write, no Revert prompt; full part on the clipboard, Ctrl+V sent to KiCad."""
     import pinpointer.desktop.main_window as mw

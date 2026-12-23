@@ -15,6 +15,9 @@ from collections.abc import Sequence
 import numpy as np
 
 TOP_FR = 40       # size of the bag of family:role counts
+# Below this many other parts on the chip the sheet is still being drawn and plain frequency order is used instead
+# (docs/EVAL_PROTOCOL.md, Amendment 5: the context ranker was trained on complete designs only).
+CONTEXT_MIN_PARTS = 6
 
 
 def family_role(label: str) -> str:

@@ -24,6 +24,7 @@ from ..normalize.anchors import AnchorRegistry
 from ..omission.detector import detect_omissions
 from ..parse import ParsedDesign
 from ..rules.engine import RulesEngine
+from ..rules.repeat import demote_repeated_pulls, demote_unplaceable
 from ..stage1.shortlist import Stage1Model
 from ..stage2.reranker import Stage2Reranker
 
@@ -337,7 +338,13 @@ class PinPointerEngine:
         )
         filtered = self.rules.filter_and_annotate(chip["chip_key"], pin_key, shortlist)
 
-        if self.stage2 and self.stage2.model is not None and filtered:
+        # A context ranker is only used once the chip carries enough parts to give it context.
+        context_ready = True
+        if self.ctx_vocab is not None:
+            from ..eval.candidates import CONTEXT_MIN_PARTS
+            context_ready = len(chip.get("context_parts", {})) >= CONTEXT_MIN_PARTS
+
+        if self.stage2 and self.stage2.model is not None and filtered and context_ready:
             net_atts = [
                 {"label": lbl, "role": lbl.split(":")[1] if ":" in lbl else "", "family": lbl.split(":")[0]}
                 for lbl in chip["attachments_by_pin"].get(pin_key, [])
@@ -366,6 +373,8 @@ class PinPointerEngine:
             filtered = self.stage2.rerank(filtered, X)
 
         filtered = self._filter_and_diversify(filtered, pin_funcs)
+        filtered = demote_repeated_pulls(filtered, pin_funcs, chip["attachments_by_pin"].get(pin_key, []), pin_key)
+        filtered = demote_unplaceable(filtered)
 
         abstain = len(filtered) == 0
         top3 = []
@@ -413,6 +422,7 @@ class PinPointerEngine:
             stage1_model=self.stage1,
         )
 
+        pin_warnings = self.rules.pin_warnings(chip["chip_key"], pin_key)
         latency_ms = round((time.perf_counter() - t0) * 1000, 1)
         payload = {
             "design": {"file": design.file_name},
@@ -423,7 +433,8 @@ class PinPointerEngine:
                 "functions": pin_funcs,
             },
             "abstain": abstain,
-            "reason": "not enough examples for this pin" if abstain else None,
+            "reason": ("do not connect this pin" if pin_warnings else "not enough examples for this pin") if abstain else None,
+            "pin_warnings": pin_warnings,
             "top3": top3,
             "flags": flags,
             "meta": {"latency_ms": latency_ms},

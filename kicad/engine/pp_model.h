@@ -53,6 +53,7 @@ public:
 
     std::vector<std::string> featureNames;
     std::vector<std::string> contextVocab;   ///< family:role bag of the cross-pin context features (empty: model has none)
+    int                      contextMinParts = 0;   ///< use the context ranker only once the chip carries this many parts
 
     std::set<std::string> suppressLabels;
     std::set<std::string> connectorFriendlyFunctions;

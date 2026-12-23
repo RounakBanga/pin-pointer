@@ -38,8 +38,8 @@ Do not merge the prototype. Instead discuss a small, general extension point:
    commits as one `SCH_COMMIT` when accepted.
 
 A machine-learning suggester would be one provider; so could a rule checker or a datasheet viewer. The statistical
-model used by the prototype is **not** part of the proposal (it is trained on third-party schematics and is
-shipped separately under its own licence, see `docs/MODEL_CARD.md`).
+model used by the prototype is **not** part of the proposal (it is built from third-party schematics, see
+`docs/MODEL_CARD.md`).
 
 ## Measured cost of the prototype (this machine, RelWithDebInfo build)
 

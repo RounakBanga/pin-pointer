@@ -93,6 +93,14 @@ private:
     wxStaticText*                            m_flagsTitle;
     wxStaticText*                            m_flagsText;
     wxStaticText*                            m_statusLabel;
+    wxStaticText*                            m_orderNote;
+
+    // Unwrapped copies of the wrapped labels.
+    wxString                                 m_messageText;
+    wxString                                 m_orderText;
+    wxString                                 m_flagsRaw;
+    wxString                                 m_statusText;
+    int                                      m_wrapWidth = -1;
     wxBoxSizer*                              m_rowsSizer;
     std::vector<PIN_POINTER_SUGGESTION_ROW*> m_rows;
 };

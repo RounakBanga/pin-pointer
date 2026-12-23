@@ -40,12 +40,14 @@ def _rules(root: Path) -> list[dict[str, Any]]:
             out.append({
                 "chip_key": data["chip_key"],
                 "constraints": [
-                    {"pin": c.get("pin", ""), "type": c.get("type", ""), "description": c.get("description", "")}
+                    {"pin": c.get("pin", ""), "pin_aliases": c.get("pin_aliases", []), "type": c.get("type", ""),
+                     "description": c.get("description", "")}
                     for c in data.get("constraints", [])
                 ],
                 "expected_attachments": [
                     {
                         "pin": e.get("pin", ""),
+                        "pin_aliases": e.get("pin_aliases", []),
                         "attachment": e.get("attachment", ""),
                         "description": e.get("description", ""),
                         "prevalence_expected": e.get("prevalence_expected"),
@@ -109,7 +111,8 @@ def _stage2(s2, context_vocab=None) -> dict[str, Any]:
     out: dict[str, Any] = {"lightgbm": booster.model_to_string(num_iteration=best if best > 0 else None)}
     if context_vocab is not None:                       # additive: older readers ignore "context"
         names = names + context_feature_names(context_vocab)
-        out["context"] = {"vocab": list(context_vocab)}
+        from ..eval.candidates import CONTEXT_MIN_PARTS
+        out["context"] = {"vocab": list(context_vocab), "min_parts": CONTEXT_MIN_PARTS}
     out["feature_names"] = names
     return out
 

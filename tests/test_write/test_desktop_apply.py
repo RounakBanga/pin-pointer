@@ -12,8 +12,10 @@ from PySide6.QtWidgets import QApplication
 
 from pinpointer.desktop.card import CardRow
 from pinpointer.desktop.main_window import PinPointerWindow
+from tests._data import needs_models
 
 
+@needs_models
 def test_click_suggestion_row_applies_and_undoes(tmp_path):
     app = QApplication.instance() or QApplication(sys.argv)
     work = tmp_path / "sample.kicad_sch"

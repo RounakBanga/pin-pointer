@@ -14,6 +14,11 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
+def rule_pins(rule: dict[str, Any]) -> list[str]:
+    """Every name a rule's pin goes by (symbol libraries disagree)."""
+    return [rule.get("pin", ""), *rule.get("pin_aliases", [])]
+
+
 # Roles that drive a pin (outputs/drivers) — invalid on input-only pins
 DRIVING_ROLES = {"pullup", "pulldown", "indicator", "clock_source"}
 
@@ -60,7 +65,7 @@ class RulesEngine:
         role = candidate_label.split(":")[1] if ":" in candidate_label else ""
 
         for rule in chip_data.get("constraints", []):
-            if rule.get("pin") != pin_key:
+            if pin_key not in rule_pins(rule):
                 continue
 
             rtype = rule.get("type", "")
@@ -82,6 +87,12 @@ class RulesEngine:
                 notes.append(f"SWD debug pin: {desc}")
 
         return {"ok": ok, "notes": notes, "filter_out": filter_out}
+
+    def pin_warnings(self, chip_key: str, pin_key: str) -> list[str]:
+        """Why nothing at all should be connected to this pin, if that is so (independent of any candidate)."""
+        return [rule.get("description", rule.get("type", ""))
+                for rule in self.chips.get(chip_key, {}).get("constraints", [])
+                if rule.get("type") == "flash_reserved" and pin_key in rule_pins(rule)]
 
     def get_expected_attachments(self, chip_key: str) -> list[dict[str, Any]]:
         """Return datasheet-expected attachments for a chip."""

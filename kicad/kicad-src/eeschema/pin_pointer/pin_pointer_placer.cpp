@@ -19,7 +19,10 @@
 
 #include <pin_pointer/pin_pointer_placer.h>
 
+#include <advanced_config.h>
 #include <base_units.h>
+#include <connection_graph.h>
+#include <connectivity/conn_facade.h>
 #include <lib_symbol.h>
 #include <libraries/symbol_library_adapter.h>
 #include <project_sch.h>
@@ -257,6 +260,70 @@ bool blocks( const SCH_ITEM* aItem, ROOM aRoom, const std::vector<VECTOR2I>& aEx
 }
 
 
+/// What the schematic already calls the net of a pin.
+struct PIN_NET
+{
+    wxString                     name;
+    const SCH_ITEM*              driver = nullptr;
+    std::vector<const SCH_ITEM*> items;        ///< everything on the net, on every sheet it reaches
+    std::set<const SCH_ITEM*>    localItems;   ///< what is wired to the pin itself
+};
+
+
+PIN_NET netOfPin( SCHEMATIC& aSchematic, const SCH_PIN& aPin, const SCH_SHEET_PATH& aSheet )
+{
+    PIN_NET result;
+
+    if( ADVANCED_CFG::GetCfg().m_ConnectivityEngine )   // KiCad 11's engine (the default)
+    {
+        std::optional<SCH_CONNECTIVITY::NET_VIEW> view =
+                aSchematic.Connectivity().GetSubgraphForItem( aPin.m_Uuid, aSheet.PathRef() );
+
+        if( !view )
+            return result;
+
+        result.name = view->Name();
+        result.driver = view->Driver();
+
+        for( SCH_ITEM* item : view->Items() )
+        {
+            result.items.push_back( item );
+            result.localItems.insert( item );
+        }
+
+        if( std::optional<SCH_CONNECTIVITY::NET_GROUP> group = aSchematic.Connectivity().NetByName( result.name ) )
+        {
+            for( const SCH_CONNECTIVITY::NET_VIEW& instance : group->instances )
+            {
+                for( SCH_ITEM* item : instance.Items() )
+                    result.items.push_back( item );
+            }
+        }
+    }
+    else if( CONNECTION_GRAPH* graph = aSchematic.ConnectionGraph() )
+    {
+        CONNECTION_SUBGRAPH* subgraph = graph->GetSubgraphForItemOnSheet( const_cast<SCH_PIN*>( &aPin ), aSheet );
+
+        if( !subgraph )
+            return result;
+
+        result.name = subgraph->GetNetName();
+        result.driver = subgraph->GetDriver();
+
+        for( SCH_ITEM* item : subgraph->GetItems() )
+            result.localItems.insert( item );
+
+        for( CONNECTION_SUBGRAPH* sub : graph->GetAllSubgraphs( result.name ) )
+        {
+            for( SCH_ITEM* item : sub->GetItems() )
+                result.items.push_back( item );
+        }
+    }
+
+    return result;
+}
+
+
 wxString g_lastBlocker;   ///< what stopped the last free-room test (diagnostics only)
 
 
@@ -391,6 +458,12 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
 
     const int dir = ( count == 0 || target.x <= sumX / count ) ? -1 : 1;
 
+    // A pin on the top or bottom edge is left vertically first, as a person draws it: -1 up, +1 down, 0 a side pin.
+    const PIN_ORIENTATION orientation = aTarget.PinDrawOrient( chip->GetTransform() );
+    const int             outY = orientation == PIN_ORIENTATION::PIN_DOWN ? -1
+                                 : orientation == PIN_ORIENTATION::PIN_UP ? 1
+                                                                          : 0;
+
     // ---- the part ---------------------------------------------------------------------------------------
     auto plan = std::make_unique<PIN_POINTER_PLACEMENT>();
     REFERENCE_ALLOCATOR refs( m_frame );
@@ -495,8 +568,14 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     // ---- find free room: distances x vertical offsets, clean room first, then crossing only text -------------
     struct PLACE_SPOT
     {
-        VECTOR2I origin;   ///< where the part goes
-        VECTOR2I wired;    ///< where its chip-facing pin ends up
+        VECTOR2I origin;                ///< where the part goes
+        VECTOR2I wired;                 ///< where its chip-facing pin ends up
+        bool     verticalFirst = false; ///< the wire leaves the pin vertically, then turns
+    };
+
+    auto cornerOf = [&]( const PLACE_SPOT& aSpot )
+    {
+        return aSpot.verticalFirst ? VECTOR2I( target.x, aSpot.wired.y ) : VECTOR2I( aSpot.wired.x, target.y );
     };
 
     const double distances[] = { 12.7, 17.78, 22.86, 27.94, 38.1, 50.8 };
@@ -514,17 +593,29 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     {
         const int dyShift = aSpot.wired.y - target.y;
 
-        if( stacked && dyShift != 0 && ( dyShift > 0 ) == ( farFromNear.y < 0 ) )
+        if( stacked && !aSpot.verticalFirst && dyShift != 0 && ( dyShift > 0 ) == ( farFromNear.y < 0 ) )
             return false;
 
         part->SetPosition( aSpot.origin );
 
-        if( !areaIsFree( *screen, part->GetBodyAndPinsBoundingBox(), aRoom, nullptr ) )
+        // Coming out of a top or bottom pin, nothing may hang back past that pin: a GND symbol on the first side
+        // pin's row would block it for the next part.
+        auto hangsBack = [&]( const BOX2I& aBox )
+        {
+            return aSpot.verticalFirst && ( outY < 0 ? aBox.GetBottom() > target.y : aBox.GetTop() < target.y );
+        };
+
+        const BOX2I body = part->GetBodyAndPinsBoundingBox();
+
+        if( hangsBack( body ) || !areaIsFree( *screen, body, aRoom, nullptr ) )
             return false;
 
         if( power )
         {
             power->SetPosition( aSpot.origin + farOffset + VECTOR2I( 0, railDrop ) );
+
+            if( hangsBack( power->GetBodyBoundingBox() ) )
+                return false;
 
             if( !areaIsFree( *screen, power->GetBoundingBox(), aRoom, nullptr ) )
                 return false;
@@ -539,12 +630,12 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
         if( nearPin )
         {
             // The wires must not run through other parts (the chip itself is where they start).
-            const VECTOR2I corner( aSpot.wired.x, target.y );
+            const VECTOR2I corner = cornerOf( aSpot );
 
             if( !areaIsFree( *screen, wireBox( target, corner ), aRoom, chip, exempt ) )
                 return false;
 
-            if( aSpot.wired.y != target.y
+            if( aSpot.wired != corner
                 && !areaIsFree( *screen, wireBox( corner, aSpot.wired ), aRoom, chip, exempt ) )
                 return false;
         }
@@ -552,11 +643,54 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
         return true;
     };
 
-    PLACE_SPOT chosen{ VECTOR2I(), VECTOR2I() };
+    PLACE_SPOT chosen{ VECTOR2I(), VECTOR2I(), false };
     bool       found = false;
+
+    // Top and bottom pins: straight out of the pin, then sideways; nearest first.  Only an upright two-pin part can
+    // sit on either side; the others are drawn facing the side they were oriented for.
+    std::vector<std::pair<double, double>> upright;   // ( sideways, outwards ) in millimetres
+
+    if( outY != 0 && nearPin )
+    {
+        for( double dx : { 12.7, 17.78, 22.86, 27.94, 38.1 } )
+        {
+            for( double rise : { 5.08, 10.16, 15.24, 17.78, 22.86, 27.94 } )
+                upright.emplace_back( dx, rise );
+        }
+
+        std::stable_sort( upright.begin(), upright.end(),
+                          []( const auto& a, const auto& b ) { return a.first + a.second < b.first + b.second; } );
+    }
 
     for( ROOM room : { ROOM::CLEAN, ROOM::ELECTRICAL } )
     {
+        for( const auto& [dx, rise] : upright )
+        {
+            for( int side : { dir, -dir } )
+            {
+                if( side != dir && shape != PART_SHAPE::VERTICAL_TWO_PIN )
+                    continue;
+
+                PLACE_SPOT spot;
+                spot.wired = VECTOR2I( snapToGrid( target.x + side * mm( dx ) ), target.y + outY * mm( rise ) );
+                spot.origin = spot.wired - nearOffset;
+                spot.verticalFirst = true;
+
+                if( roomAt( spot, room ) )
+                {
+                    chosen = spot;
+                    found = true;
+                    break;
+                }
+            }
+
+            if( found )
+                break;
+        }
+
+        if( found )
+            break;
+
         for( double dx : distances )
         {
             for( double dy : offsets )
@@ -588,6 +722,9 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     // (what a person does on a crowded chip).  Both ends carry the same local label; the wire stub on the part
     // points away from its body.
     bool     labelled = false;
+    bool     targetNamed = false;                ///< the pin's net already carries netName as a label
+    bool     globalName = false;
+    std::unique_ptr<SCH_SYMBOL> netPower;        ///< a copy of the power symbol that names the pin's net
     wxString netName;
     VECTOR2I stubEnd;
     int      partSpin = SPIN_STYLE::RIGHT;
@@ -621,6 +758,50 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
 
         netName = chip->GetRef( &sheet ) + wxS( "_" ) + tail;
 
+        // Join a net under the name it already has: a second name for one net is an ERC warning.  The name may come
+        // from any part of the net, not only the wire at the pin: a label or a power symbol elsewhere on it.
+        const PIN_NET  net = netOfPin( m_frame->Schematic(), aTarget, sheet );
+        const wxString bare = net.name.AfterLast( '/' );
+        const SCH_LABEL_BASE* named = nullptr;
+        const SCH_SYMBOL*     rail = nullptr;
+
+        for( const SCH_ITEM* item : net.items )
+        {
+            if( item->Type() == SCH_LABEL_T || item->Type() == SCH_GLOBAL_LABEL_T || item->Type() == SCH_HIER_LABEL_T )
+            {
+                const SCH_LABEL_BASE* label = static_cast<const SCH_LABEL_BASE*>( item );
+
+                if( label->GetText() == bare && ( !named || label == net.driver ) )
+                    named = label;
+            }
+            else if( item->Type() == SCH_PIN_T )
+            {
+                // PWR_FLAG is a power symbol too, but names nothing: it never matches the net name.
+                const SCH_SYMBOL* source =
+                        dynamic_cast<const SCH_SYMBOL*>( static_cast<const SCH_PIN*>( item )->GetParentSymbol() );
+
+                if( source && source->IsPower() && source->GetValueProp() == bare )
+                    rail = source;
+            }
+        }
+
+        if( rail )
+        {
+            netPower.reset( static_cast<SCH_SYMBOL*>( rail->Duplicate( false ) ) );
+            netPower->SetOrientation( SYM_ORIENT_0 );
+            netPower->SetRef( &sheet, refs.Next( "#PWR", 2 ) );
+            netName = bare;
+        }
+        else if( named )
+        {
+            netName = named->GetText();
+            globalName = named->Type() == SCH_GLOBAL_LABEL_T;
+            targetNamed = net.localItems.count( named ) > 0;
+        }
+
+        wxLogTrace( wxS( "KICAD_PIN_POINTER" ), wxS( "join: net '%s', %zu items, label %d, power symbol %d" ), net.name,
+                    net.items.size(), named ? 1 : 0, rail ? 1 : 0 );
+
         const int    labelWidth = mm( 1.5 * netName.length() + 2.0 );
         const double farDistances[] = { 12.7, 25.4, 38.1, 50.8, 76.2, 101.6 };
         const double farOffsets[] = { 0.0, 12.7, -12.7, 25.4, -25.4, 38.1, -38.1, 50.8, -50.8, 76.2, -76.2 };
@@ -650,6 +831,15 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
 
                     if( !areaIsFree( *screen, labelBox, ROOM::CLEAN, nullptr ) )
                         continue;
+
+                    if( netPower )
+                    {
+                        netPower->SetPosition( end );
+
+                        if( netPower->GetBodyBoundingBox().Intersects( part->GetBodyBoundingBox() )
+                            || !areaIsFree( *screen, netPower->GetBoundingBox(), ROOM::CLEAN, nullptr ) )
+                            continue;
+                    }
 
                     if( power )
                     {
@@ -713,15 +903,17 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     else if( nearPin )
     {
         const VECTOR2I wiredPin = nearPin->GetPosition();
+        const VECTOR2I corner = chosen.verticalFirst ? VECTOR2I( target.x, wiredPin.y )
+                                                     : VECTOR2I( wiredPin.x, target.y );
 
-        if( wiredPin.y == target.y )
+        if( corner == wiredPin || corner == target )
         {
             addSegment( target, wiredPin );
         }
         else
         {
-            addSegment( target, VECTOR2I( wiredPin.x, target.y ) );
-            addSegment( VECTOR2I( wiredPin.x, target.y ), wiredPin );
+            addSegment( target, corner );
+            addSegment( corner, wiredPin );
         }
     }
 
@@ -849,19 +1041,33 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     for( auto& wire : wires )
         ordered.push_back( std::move( wire ) );
 
-    if( labelled )
+    const bool viaPowerSymbol = labelled && netPower;
+
+    if( viaPowerSymbol )
+    {
+        ordered.push_back( std::move( netPower ) );
+    }
+    else if( labelled )
     {
         // The same text on the chip pin and at the end of the part's stub joins them.
-        auto makeLabel = [&]( const VECTOR2I& aPos, int aSpin )
+        auto makeLabel = [&]( const VECTOR2I& aPos, int aSpin ) -> std::unique_ptr<SCH_LABEL_BASE>
         {
-            auto label = std::make_unique<SCH_LABEL>( aPos, netName );
+            std::unique_ptr<SCH_LABEL_BASE> label;
+
+            if( globalName )
+                label = std::make_unique<SCH_GLOBALLABEL>( aPos, netName );
+            else
+                label = std::make_unique<SCH_LABEL>( aPos, netName );
+
             label->SetSpinStyle( static_cast<SPIN_STYLE::SPIN>( aSpin ) );
             label->SetParent( &m_frame->Schematic() );
             return label;
         };
 
         ordered.push_back( makeLabel( stubEnd, partSpin ) );
-        ordered.push_back( makeLabel( target, dir < 0 ? SPIN_STYLE::LEFT : SPIN_STYLE::RIGHT ) );
+
+        if( !targetNamed )
+            ordered.push_back( makeLabel( target, dir < 0 ? SPIN_STYLE::LEFT : SPIN_STYLE::RIGHT ) );
     }
 
     for( auto& junction : junctions )
@@ -885,7 +1091,9 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     wxString chipRef = chip->GetRef( &sheet );
     plan->summary = wxString::Format( wxS( "%s (%s) %s %s.%s" ), ref, value, _( "on" ), chipRef, aTarget.GetShownNumber() );
 
-    if( labelled )
+    if( viaPowerSymbol )
+        plan->summary += wxString::Format( wxS( " %s %s" ), _( "via power symbol" ), netName );
+    else if( labelled )
         plan->summary += wxString::Format( wxS( " %s %s" ), _( "via label" ), netName );
 
     return plan;

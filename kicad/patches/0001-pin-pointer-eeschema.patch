@@ -873,10 +873,10 @@ index 00000000..95c35228
 +#endif // PP_BOOSTER_H
 diff --git a/eeschema/pin_pointer/engine/pp_engine.cpp b/eeschema/pin_pointer/engine/pp_engine.cpp
 new file mode 100644
-index 00000000..c6dc06cc
+index 00000000..95da8b66
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_engine.cpp
-@@ -0,0 +1,417 @@
+@@ -0,0 +1,477 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -1228,6 +1228,58 @@ index 00000000..c6dc06cc
 +}
 +
 +
++void PP_ENGINE::Demote( std::vector<PP_CANDIDATE>& aCandidates, const PP_QUERY& aQuery )
++{
++    auto familyRole = []( const std::string& aLabel )
++    {
++        std::vector<std::string> parts = PP_TEXT::Split( aLabel, ':' );
++        return parts.size() > 1 ? parts[0] + ":" + parts[1] : parts[0];
++    };
++
++    auto isPull = []( const std::string& aKind )
++    {
++        return aKind == "resistor:pullup" || aKind == "resistor:pulldown";
++    };
++
++    bool power = false;
++
++    for( const std::string& func : aQuery.pinFunctions )
++        power = power || func == "power_in" || func == "power_out" || func == "ground";
++
++    std::string name = aQuery.pinKey;
++    std::transform( name.begin(), name.end(), name.begin(), []( unsigned char c ) { return std::toupper( c ); } );
++
++    for( const char* supply : { "VDD", "VCC", "VSS", "GND", "VBAT", "VIN", "VOUT", "3V3", "5V" } )
++        power = power || name.find( supply ) != std::string::npos;
++
++    std::set<std::string> present;
++
++    if( !power )
++    {
++        for( const PP_ATTACHMENT& att : aQuery.netAttachments )
++        {
++            std::string kind = familyRole( att.label );
++
++            if( isPull( kind ) )
++                present.insert( kind );
++        }
++    }
++
++    if( !present.empty() )
++    {
++        std::stable_partition( aCandidates.begin(), aCandidates.end(),
++                               [&]( const PP_CANDIDATE& c ) { return !present.count( familyRole( c.label ) ); } );
++    }
++
++    std::stable_partition( aCandidates.begin(), aCandidates.end(),
++                           []( const PP_CANDIDATE& c )
++                           {
++                               std::string family = PP_TEXT::Split( c.label, ':' )[0];
++                               return !( family.empty() || family == "~" || family == "other" );
++                           } );
++}
++
++
 +PP_RESULT PP_ENGINE::Suggest( const PP_QUERY& aQuery ) const
 +{
 +    auto t0 = std::chrono::steady_clock::now();
@@ -1237,14 +1289,21 @@ index 00000000..c6dc06cc
 +    result.chipKey = aQuery.chipKey;
 +    result.pin = aQuery.pinKey;
 +    result.functions = aQuery.pinFunctions;
++    result.pinWarnings = m_model.rules.PinWarnings( aQuery.chipKey, aQuery.pinKey );
 +
 +    std::vector<PP_CANDIDATE> shortlist =
 +            m_model.stage1.Predict( aQuery.chipKey, aQuery.chipFamily, aQuery.pinKey, aQuery.pinFunctions );
 +
 +    std::vector<PP_CANDIDATE> filtered = m_model.rules.FilterAndAnnotate( aQuery.chipKey, aQuery.pinKey, shortlist );
 +
-+    if( m_model.hasBooster && !filtered.empty() )
++    // A context ranker was trained on complete designs: on a sheet that is still nearly empty, frequency order is
++    // the better guide (docs/EVAL_PROTOCOL.md, Amendment 5).
++    const bool contextReady = m_model.contextVocab.empty()
++                              || static_cast<int>( aQuery.chipParts.size() ) >= m_model.contextMinParts;
++
++    if( m_model.hasBooster && !filtered.empty() && contextReady )
 +    {
++        result.contextRanked = !m_model.contextVocab.empty();
 +        FEATURE_MAP base;
 +        queryFeatures( aQuery, base );
 +
@@ -1264,6 +1323,7 @@ index 00000000..c6dc06cc
 +    }
 +
 +    filtered = FilterAndDiversify( filtered, aQuery.pinFunctions );
++    Demote( filtered, aQuery );
 +
 +    result.abstain = filtered.empty();
 +
@@ -1296,10 +1356,10 @@ index 00000000..c6dc06cc
 +}
 diff --git a/eeschema/pin_pointer/engine/pp_engine.h b/eeschema/pin_pointer/engine/pp_engine.h
 new file mode 100644
-index 00000000..c498853d
+index 00000000..1381ab0e
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_engine.h
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,62 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -1339,6 +1399,10 @@ index 00000000..c498853d
 +
 +    /// Top-3 suggestions, omission flags and rule notes for one hovered anchor-chip pin.
 +    PP_RESULT Suggest( const PP_QUERY& aQuery ) const;
++
++    /// Ranking rules applied after the re-ranker (port of rules/repeat.py): a net is pulled once, and parts the
++    /// editor cannot place go last.
++    static void Demote( std::vector<PP_CANDIDATE>& aCandidates, const PP_QUERY& aQuery );
 +
 +    /// Stage 2 feature vector for one candidate, in the model's feature order.
 +    std::vector<float> BuildFeatureVector( const PP_CANDIDATE& aCandidate, const PP_QUERY& aQuery ) const;
@@ -1589,10 +1653,10 @@ index 00000000..3139137e
 +#endif // PP_HINTS_H
 diff --git a/eeschema/pin_pointer/engine/pp_model.cpp b/eeschema/pin_pointer/engine/pp_model.cpp
 new file mode 100644
-index 00000000..6ec8ab2b
+index 00000000..28534e41
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_model.cpp
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,212 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -1715,7 +1779,8 @@ index 00000000..6ec8ab2b
 +        PP_RULES::CHIP_RULES rules;
 +
 +        for( const json& c : r.value( "constraints", json::array() ) )
-+            rules.constraints.push_back( { c.value( "pin", "" ), c.value( "type", "" ), c.value( "description", "" ) } );
++            rules.constraints.push_back( { c.value( "pin", "" ), c.value( "type", "" ), c.value( "description", "" ),
++                                           c.value( "pin_aliases", std::vector<std::string>() ) } );
 +
 +        for( const json& e : r.value( "expected_attachments", json::array() ) )
 +        {
@@ -1728,6 +1793,7 @@ index 00000000..6ec8ab2b
 +            if( e.contains( "prevalence_expected" ) && e["prevalence_expected"].is_number() )
 +                exp.prevalenceExpected = e["prevalence_expected"].get<double>();
 +
++            exp.aliases = e.value( "pin_aliases", std::vector<std::string>() );
 +            rules.expected.push_back( std::move( exp ) );
 +        }
 +
@@ -1774,7 +1840,10 @@ index 00000000..6ec8ab2b
 +    model->featureNames = strList( s2.value( "feature_names", json::array() ) );
 +
 +    if( s2.contains( "context" ) )
++    {
 +        model->contextVocab = strList( s2["context"].value( "vocab", json::array() ) );
++        model->contextMinParts = s2["context"].value( "min_parts", 0 );
++    }
 +
 +    if( s2.contains( "lightgbm" ) && s2["lightgbm"].is_string() )
 +    {
@@ -1802,10 +1871,10 @@ index 00000000..6ec8ab2b
 +}
 diff --git a/eeschema/pin_pointer/engine/pp_model.h b/eeschema/pin_pointer/engine/pp_model.h
 new file mode 100644
-index 00000000..6a4bd6a6
+index 00000000..a354fef1
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_model.h
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,70 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -1861,6 +1930,7 @@ index 00000000..6a4bd6a6
 +
 +    std::vector<std::string> featureNames;
 +    std::vector<std::string> contextVocab;   ///< family:role bag of the cross-pin context features (empty: model has none)
++    int                      contextMinParts = 0;   ///< use the context ranker only once the chip carries this many parts
 +
 +    std::set<std::string> suppressLabels;
 +    std::set<std::string> connectorFriendlyFunctions;
@@ -2644,10 +2714,10 @@ index 00000000..e3e7471a
 +#endif // PP_ROLES_H
 diff --git a/eeschema/pin_pointer/engine/pp_rules.cpp b/eeschema/pin_pointer/engine/pp_rules.cpp
 new file mode 100644
-index 00000000..20449c7e
+index 00000000..2ed2cb05
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_rules.cpp
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,290 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -2711,6 +2781,10 @@ index 00000000..20449c7e
 +
 +    return false;
 +}
++bool namesPin( const std::string& aPin, const std::vector<std::string>& aAliases, const std::string& aPinKey )
++{
++    return aPin == aPinKey || std::find( aAliases.begin(), aAliases.end(), aPinKey ) != aAliases.end();
++}
 +} // namespace
 +
 +
@@ -2733,7 +2807,7 @@ index 00000000..20449c7e
 +
 +    for( const CONSTRAINT& rule : it->second.constraints )
 +    {
-+        if( rule.pin != aPinKey )
++        if( !namesPin( rule.pin, rule.aliases, aPinKey ) )
 +            continue;
 +
 +        std::string desc = rule.description.empty() ? rule.type : rule.description;
@@ -2766,6 +2840,24 @@ index 00000000..20449c7e
 +    }
 +
 +    return result;
++}
++
++
++std::vector<std::string> PP_RULES::PinWarnings( const std::string& aChipKey, const std::string& aPinKey ) const
++{
++    std::vector<std::string> warnings;
++    auto                     it = m_chips.find( aChipKey );
++
++    if( it == m_chips.end() )
++        return warnings;
++
++    for( const CONSTRAINT& rule : it->second.constraints )
++    {
++        if( rule.type == "flash_reserved" && namesPin( rule.pin, rule.aliases, aPinKey ) )
++            warnings.push_back( rule.description.empty() ? rule.type : rule.description );
++    }
++
++    return warnings;
 +}
 +
 +
@@ -2822,7 +2914,15 @@ index 00000000..20449c7e
 +            if( exp.pin.empty() || exp.attachment.empty() )
 +                continue;
 +
-+            if( isSatisfied( exp.attachment, existingFor( exp.pin ) ) )
++            std::vector<std::string> existing = existingFor( exp.pin );
++
++            for( const std::string& alias : exp.aliases )
++            {
++                const std::vector<std::string>& more = existingFor( alias );
++                existing.insert( existing.end(), more.begin(), more.end() );
++            }
++
++            if( isSatisfied( exp.attachment, existing ) )
 +                continue;
 +
 +            seen.insert( { exp.pin, exp.attachment } );
@@ -2910,10 +3010,10 @@ index 00000000..20449c7e
 +}
 diff --git a/eeschema/pin_pointer/engine/pp_rules.h b/eeschema/pin_pointer/engine/pp_rules.h
 new file mode 100644
-index 00000000..b835f7d7
+index 00000000..1bca184b
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_rules.h
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,91 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -2954,9 +3054,10 @@ index 00000000..b835f7d7
 +public:
 +    struct CONSTRAINT
 +    {
-+        std::string pin;
-+        std::string type;
-+        std::string description;
++        std::string              pin;
++        std::string              type;
++        std::string              description;
++        std::vector<std::string> aliases;   ///< other names symbol libraries give the pin
 +    };
 +
 +    struct EXPECTED
@@ -2966,6 +3067,7 @@ index 00000000..b835f7d7
 +        std::string            description;
 +        std::optional<double>  prevalenceExpected;
 +        std::string            severity = "warning";
++        std::vector<std::string> aliases;
 +    };
 +
 +    struct CHIP_RULES
@@ -2985,6 +3087,9 @@ index 00000000..b835f7d7
 +
 +    CHECK CheckPinConstraints( const std::string& aChipKey, const std::string& aPinKey,
 +                               const std::string& aLabel ) const;
++
++    /// Why nothing at all should be connected to this pin (empty for an ordinary pin).
++    std::vector<std::string> PinWarnings( const std::string& aChipKey, const std::string& aPinKey ) const;
 +
 +    /// Drop candidates that violate hard constraints and attach the constraint notes.
 +    std::vector<PP_CANDIDATE> FilterAndAnnotate( const std::string& aChipKey, const std::string& aPinKey,
@@ -3575,10 +3680,10 @@ index 00000000..bd1583ea
 +#endif // PP_TEXT_H
 diff --git a/eeschema/pin_pointer/engine/pp_types.h b/eeschema/pin_pointer/engine/pp_types.h
 new file mode 100644
-index 00000000..e5181982
+index 00000000..0f904206
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_types.h
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,149 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -3722,16 +3827,18 @@ index 00000000..e5181982
 +    bool        abstain = false;
 +    std::vector<PP_SUGGESTION> top3;
 +    std::vector<PP_FLAG> flags;
++    std::vector<std::string> pinWarnings;   ///< why nothing should be connected here (flash pins)
++    bool        contextRanked = false;      ///< the order reflects the other parts on the sheet
 +    double      latencyMs = 0.0;
 +};
 +
 +#endif // PP_TYPES_H
 diff --git a/eeschema/pin_pointer/pin_pointer_controller.cpp b/eeschema/pin_pointer/pin_pointer_controller.cpp
 new file mode 100644
-index 00000000..5bca7d1f
+index 00000000..71f17ae2
 --- /dev/null
 +++ b/eeschema/pin_pointer/pin_pointer_controller.cpp
-@@ -0,0 +1,621 @@
+@@ -0,0 +1,654 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -3753,6 +3860,8 @@ index 00000000..5bca7d1f
 +
 +#include <pin_pointer/pin_pointer_controller.h>
 +
++#include <advanced_config.h>
++#include <connectivity/conn_facade.h>
 +#include <eeschema_settings.h>
 +#include <base_units.h>
 +#include <paths.h>
@@ -3875,6 +3984,9 @@ index 00000000..5bca7d1f
 +
 +        for( SCH_PIN* pin : symbol->GetPins( &sheet ) )
 +        {
++            if( pin->IsConnectable() )
++                ensureConnectivity( *pin );
++
 +            std::optional<PP_QUERY> query = builder.Build( *pin, sheet );
 +
 +            if( !query )
@@ -4046,7 +4158,7 @@ index 00000000..5bca7d1f
 +}
 +
 +
-+void PIN_POINTER_CONTROLLER::clearGhost()
++void PIN_POINTER_CONTROLLER::clearGhost( bool aRefresh )
 +{
 +    if( !m_ghost )
 +        return;
@@ -4059,7 +4171,7 @@ index 00000000..5bca7d1f
 +
 +    m_ghost.reset();
 +
-+    if( m_frame->GetCanvas() )
++    if( aRefresh && m_frame->GetCanvas() )
 +        m_frame->GetCanvas()->Refresh();
 +}
 +
@@ -4071,7 +4183,7 @@ index 00000000..5bca7d1f
 +
 +    const auto t0 = clock::now();
 +
-+    clearGhost();
++    clearGhost( false );   // repainted once, by whoever asked for the new preview
 +
 +    const auto t1 = clock::now();
 +    SCH_PIN*   pin = targetPin();
@@ -4171,6 +4283,10 @@ index 00000000..5bca7d1f
 +void PIN_POINTER_CONTROLLER::onPreviewEvent( wxCommandEvent& aEvent )
 +{
 +    PreviewSuggestion( aEvent.GetInt() );
++
++    // The pointer is over the panel, so no canvas event will repaint it: ask for that, or the preview stays invisible.
++    if( m_frame->GetCanvas() )
++        m_frame->GetCanvas()->Refresh();
 +}
 +
 +
@@ -4271,6 +4387,28 @@ index 00000000..5bca7d1f
 +}
 +
 +
++void PIN_POINTER_CONTROLLER::ensureConnectivity( const SCH_PIN& aPin )
++{
++    // KiCad can open an older file with a connection index that does not know the pins on screen until the first
++    // edit rebuilds it: every pin then looks unconnected.  A connected schematic has an entry for every pin.
++    if( !ADVANCED_CFG::GetCfg().m_ConnectivityEngine || m_frame->GetScreen() == m_rebuiltScreen )
++        return;
++
++    SCHEMATIC& schematic = m_frame->Schematic();
++
++    if( schematic.Connectivity().GetSubgraphForItem( aPin.m_Uuid, m_frame->GetCurrentSheet().PathRef() ) )
++        return;
++
++    m_rebuiltScreen = m_frame->GetScreen();   // once per loaded sheet, whatever the outcome
++    schematic.RebuildConnectivity();          // connectivity only: the schematic itself is not touched
++
++    if( m_builder )
++        m_builder->Invalidate();
++
++    wxLogTrace( traceMask, wxS( "connection index did not know the pin: rebuilt" ) );
++}
++
++
 +void PIN_POINTER_CONTROLLER::suggestFor( const SCH_PIN& aPin, bool aShowGhost )
 +{
 +    clearGhost();
@@ -4287,6 +4425,8 @@ index 00000000..5bca7d1f
 +                                                                 file.GetFullName() );
 +        m_builderFile = file.GetFullName();
 +    }
++
++    ensureConnectivity( aPin );
 +
 +    PIN_POINTER_QUERY_BUILDER& builder = *m_builder;
 +
@@ -4355,10 +4495,10 @@ index 00000000..5bca7d1f
 +}
 diff --git a/eeschema/pin_pointer/pin_pointer_controller.h b/eeschema/pin_pointer/pin_pointer_controller.h
 new file mode 100644
-index 00000000..a3ad8f0d
+index 00000000..7864e604
 --- /dev/null
 +++ b/eeschema/pin_pointer/pin_pointer_controller.h
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,145 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -4461,13 +4601,16 @@ index 00000000..a3ad8f0d
 +    /// Build the query for a hovered pin from the live schematic and show the engine's answer.
 +    void suggestFor( const SCH_PIN& aPin, bool aShowGhost = true );
 +
++    /// Rebuild KiCad's connection index if it does not know @a aPin (seen right after opening an older file).
++    void ensureConnectivity( const SCH_PIN& aPin );
++
 +    void onAcceptEvent( wxCommandEvent& aEvent );
 +    void onPreviewEvent( wxCommandEvent& aEvent );
 +
 +    /// The pin the panel currently shows suggestions for, or nullptr when the schematic changed under it.
 +    SCH_PIN* targetPin() const;
 +
-+    void clearGhost();
++    void clearGhost( bool aRefresh = true );
 +
 +    /// Diagnostics: with KICAD_PINPOINTER_DUMP=<file> set, the facts and suggestions for every anchor-chip pin of the
 +    /// loaded sheet are appended to <file> as one JSON line per pin, then the editor closes.  Used by the sweeps
@@ -4491,6 +4634,7 @@ index 00000000..a3ad8f0d
 +    PP_RESULT m_lastResult;            ///< what the panel shows; the suggestions the keys and rows act on
 +    KIID      m_targetSymbol;          ///< the chip of the last hovered pin (the pin itself is found again by number)
 +    wxString  m_targetPinNumber;
++    const void* m_rebuiltScreen = nullptr;   ///< sheet whose connection index was already rebuilt
 +    std::unique_ptr<PIN_POINTER_PLACEMENT> m_ghost;   ///< preview currently on the canvas
 +
 +    std::unique_ptr<wxTimer> m_dumpTimer;   ///< only exists in dump mode
@@ -4502,10 +4646,10 @@ index 00000000..a3ad8f0d
 +#endif // PIN_POINTER_CONTROLLER_H
 diff --git a/eeschema/pin_pointer/pin_pointer_placer.cpp b/eeschema/pin_pointer/pin_pointer_placer.cpp
 new file mode 100644
-index 00000000..b9e8f51c
+index 00000000..53aa0f65
 --- /dev/null
 +++ b/eeschema/pin_pointer/pin_pointer_placer.cpp
-@@ -0,0 +1,916 @@
+@@ -0,0 +1,1124 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -4527,7 +4671,10 @@ index 00000000..b9e8f51c
 +
 +#include <pin_pointer/pin_pointer_placer.h>
 +
++#include <advanced_config.h>
 +#include <base_units.h>
++#include <connection_graph.h>
++#include <connectivity/conn_facade.h>
 +#include <lib_symbol.h>
 +#include <libraries/symbol_library_adapter.h>
 +#include <project_sch.h>
@@ -4765,6 +4912,70 @@ index 00000000..b9e8f51c
 +}
 +
 +
++/// What the schematic already calls the net of a pin.
++struct PIN_NET
++{
++    wxString                     name;
++    const SCH_ITEM*              driver = nullptr;
++    std::vector<const SCH_ITEM*> items;        ///< everything on the net, on every sheet it reaches
++    std::set<const SCH_ITEM*>    localItems;   ///< what is wired to the pin itself
++};
++
++
++PIN_NET netOfPin( SCHEMATIC& aSchematic, const SCH_PIN& aPin, const SCH_SHEET_PATH& aSheet )
++{
++    PIN_NET result;
++
++    if( ADVANCED_CFG::GetCfg().m_ConnectivityEngine )   // KiCad 11's engine (the default)
++    {
++        std::optional<SCH_CONNECTIVITY::NET_VIEW> view =
++                aSchematic.Connectivity().GetSubgraphForItem( aPin.m_Uuid, aSheet.PathRef() );
++
++        if( !view )
++            return result;
++
++        result.name = view->Name();
++        result.driver = view->Driver();
++
++        for( SCH_ITEM* item : view->Items() )
++        {
++            result.items.push_back( item );
++            result.localItems.insert( item );
++        }
++
++        if( std::optional<SCH_CONNECTIVITY::NET_GROUP> group = aSchematic.Connectivity().NetByName( result.name ) )
++        {
++            for( const SCH_CONNECTIVITY::NET_VIEW& instance : group->instances )
++            {
++                for( SCH_ITEM* item : instance.Items() )
++                    result.items.push_back( item );
++            }
++        }
++    }
++    else if( CONNECTION_GRAPH* graph = aSchematic.ConnectionGraph() )
++    {
++        CONNECTION_SUBGRAPH* subgraph = graph->GetSubgraphForItemOnSheet( const_cast<SCH_PIN*>( &aPin ), aSheet );
++
++        if( !subgraph )
++            return result;
++
++        result.name = subgraph->GetNetName();
++        result.driver = subgraph->GetDriver();
++
++        for( SCH_ITEM* item : subgraph->GetItems() )
++            result.localItems.insert( item );
++
++        for( CONNECTION_SUBGRAPH* sub : graph->GetAllSubgraphs( result.name ) )
++        {
++            for( SCH_ITEM* item : sub->GetItems() )
++                result.items.push_back( item );
++        }
++    }
++
++    return result;
++}
++
++
 +wxString g_lastBlocker;   ///< what stopped the last free-room test (diagnostics only)
 +
 +
@@ -4899,6 +5110,12 @@ index 00000000..b9e8f51c
 +
 +    const int dir = ( count == 0 || target.x <= sumX / count ) ? -1 : 1;
 +
++    // A pin on the top or bottom edge is left vertically first, as a person draws it: -1 up, +1 down, 0 a side pin.
++    const PIN_ORIENTATION orientation = aTarget.PinDrawOrient( chip->GetTransform() );
++    const int             outY = orientation == PIN_ORIENTATION::PIN_DOWN ? -1
++                                 : orientation == PIN_ORIENTATION::PIN_UP ? 1
++                                                                          : 0;
++
 +    // ---- the part ---------------------------------------------------------------------------------------
 +    auto plan = std::make_unique<PIN_POINTER_PLACEMENT>();
 +    REFERENCE_ALLOCATOR refs( m_frame );
@@ -5003,8 +5220,14 @@ index 00000000..b9e8f51c
 +    // ---- find free room: distances x vertical offsets, clean room first, then crossing only text -------------
 +    struct PLACE_SPOT
 +    {
-+        VECTOR2I origin;   ///< where the part goes
-+        VECTOR2I wired;    ///< where its chip-facing pin ends up
++        VECTOR2I origin;                ///< where the part goes
++        VECTOR2I wired;                 ///< where its chip-facing pin ends up
++        bool     verticalFirst = false; ///< the wire leaves the pin vertically, then turns
++    };
++
++    auto cornerOf = [&]( const PLACE_SPOT& aSpot )
++    {
++        return aSpot.verticalFirst ? VECTOR2I( target.x, aSpot.wired.y ) : VECTOR2I( aSpot.wired.x, target.y );
 +    };
 +
 +    const double distances[] = { 12.7, 17.78, 22.86, 27.94, 38.1, 50.8 };
@@ -5022,17 +5245,29 @@ index 00000000..b9e8f51c
 +    {
 +        const int dyShift = aSpot.wired.y - target.y;
 +
-+        if( stacked && dyShift != 0 && ( dyShift > 0 ) == ( farFromNear.y < 0 ) )
++        if( stacked && !aSpot.verticalFirst && dyShift != 0 && ( dyShift > 0 ) == ( farFromNear.y < 0 ) )
 +            return false;
 +
 +        part->SetPosition( aSpot.origin );
 +
-+        if( !areaIsFree( *screen, part->GetBodyAndPinsBoundingBox(), aRoom, nullptr ) )
++        // Coming out of a top or bottom pin, nothing may hang back past that pin: a GND symbol on the first side
++        // pin's row would block it for the next part.
++        auto hangsBack = [&]( const BOX2I& aBox )
++        {
++            return aSpot.verticalFirst && ( outY < 0 ? aBox.GetBottom() > target.y : aBox.GetTop() < target.y );
++        };
++
++        const BOX2I body = part->GetBodyAndPinsBoundingBox();
++
++        if( hangsBack( body ) || !areaIsFree( *screen, body, aRoom, nullptr ) )
 +            return false;
 +
 +        if( power )
 +        {
 +            power->SetPosition( aSpot.origin + farOffset + VECTOR2I( 0, railDrop ) );
++
++            if( hangsBack( power->GetBodyBoundingBox() ) )
++                return false;
 +
 +            if( !areaIsFree( *screen, power->GetBoundingBox(), aRoom, nullptr ) )
 +                return false;
@@ -5047,12 +5282,12 @@ index 00000000..b9e8f51c
 +        if( nearPin )
 +        {
 +            // The wires must not run through other parts (the chip itself is where they start).
-+            const VECTOR2I corner( aSpot.wired.x, target.y );
++            const VECTOR2I corner = cornerOf( aSpot );
 +
 +            if( !areaIsFree( *screen, wireBox( target, corner ), aRoom, chip, exempt ) )
 +                return false;
 +
-+            if( aSpot.wired.y != target.y
++            if( aSpot.wired != corner
 +                && !areaIsFree( *screen, wireBox( corner, aSpot.wired ), aRoom, chip, exempt ) )
 +                return false;
 +        }
@@ -5060,11 +5295,54 @@ index 00000000..b9e8f51c
 +        return true;
 +    };
 +
-+    PLACE_SPOT chosen{ VECTOR2I(), VECTOR2I() };
++    PLACE_SPOT chosen{ VECTOR2I(), VECTOR2I(), false };
 +    bool       found = false;
++
++    // Top and bottom pins: straight out of the pin, then sideways; nearest first.  Only an upright two-pin part can
++    // sit on either side; the others are drawn facing the side they were oriented for.
++    std::vector<std::pair<double, double>> upright;   // ( sideways, outwards ) in millimetres
++
++    if( outY != 0 && nearPin )
++    {
++        for( double dx : { 12.7, 17.78, 22.86, 27.94, 38.1 } )
++        {
++            for( double rise : { 5.08, 10.16, 15.24, 17.78, 22.86, 27.94 } )
++                upright.emplace_back( dx, rise );
++        }
++
++        std::stable_sort( upright.begin(), upright.end(),
++                          []( const auto& a, const auto& b ) { return a.first + a.second < b.first + b.second; } );
++    }
 +
 +    for( ROOM room : { ROOM::CLEAN, ROOM::ELECTRICAL } )
 +    {
++        for( const auto& [dx, rise] : upright )
++        {
++            for( int side : { dir, -dir } )
++            {
++                if( side != dir && shape != PART_SHAPE::VERTICAL_TWO_PIN )
++                    continue;
++
++                PLACE_SPOT spot;
++                spot.wired = VECTOR2I( snapToGrid( target.x + side * mm( dx ) ), target.y + outY * mm( rise ) );
++                spot.origin = spot.wired - nearOffset;
++                spot.verticalFirst = true;
++
++                if( roomAt( spot, room ) )
++                {
++                    chosen = spot;
++                    found = true;
++                    break;
++                }
++            }
++
++            if( found )
++                break;
++        }
++
++        if( found )
++            break;
++
 +        for( double dx : distances )
 +        {
 +            for( double dy : offsets )
@@ -5096,6 +5374,9 @@ index 00000000..b9e8f51c
 +    // (what a person does on a crowded chip).  Both ends carry the same local label; the wire stub on the part
 +    // points away from its body.
 +    bool     labelled = false;
++    bool     targetNamed = false;                ///< the pin's net already carries netName as a label
++    bool     globalName = false;
++    std::unique_ptr<SCH_SYMBOL> netPower;        ///< a copy of the power symbol that names the pin's net
 +    wxString netName;
 +    VECTOR2I stubEnd;
 +    int      partSpin = SPIN_STYLE::RIGHT;
@@ -5129,6 +5410,50 @@ index 00000000..b9e8f51c
 +
 +        netName = chip->GetRef( &sheet ) + wxS( "_" ) + tail;
 +
++        // Join a net under the name it already has: a second name for one net is an ERC warning.  The name may come
++        // from any part of the net, not only the wire at the pin: a label or a power symbol elsewhere on it.
++        const PIN_NET  net = netOfPin( m_frame->Schematic(), aTarget, sheet );
++        const wxString bare = net.name.AfterLast( '/' );
++        const SCH_LABEL_BASE* named = nullptr;
++        const SCH_SYMBOL*     rail = nullptr;
++
++        for( const SCH_ITEM* item : net.items )
++        {
++            if( item->Type() == SCH_LABEL_T || item->Type() == SCH_GLOBAL_LABEL_T || item->Type() == SCH_HIER_LABEL_T )
++            {
++                const SCH_LABEL_BASE* label = static_cast<const SCH_LABEL_BASE*>( item );
++
++                if( label->GetText() == bare && ( !named || label == net.driver ) )
++                    named = label;
++            }
++            else if( item->Type() == SCH_PIN_T )
++            {
++                // PWR_FLAG is a power symbol too, but names nothing: it never matches the net name.
++                const SCH_SYMBOL* source =
++                        dynamic_cast<const SCH_SYMBOL*>( static_cast<const SCH_PIN*>( item )->GetParentSymbol() );
++
++                if( source && source->IsPower() && source->GetValueProp() == bare )
++                    rail = source;
++            }
++        }
++
++        if( rail )
++        {
++            netPower.reset( static_cast<SCH_SYMBOL*>( rail->Duplicate( false ) ) );
++            netPower->SetOrientation( SYM_ORIENT_0 );
++            netPower->SetRef( &sheet, refs.Next( "#PWR", 2 ) );
++            netName = bare;
++        }
++        else if( named )
++        {
++            netName = named->GetText();
++            globalName = named->Type() == SCH_GLOBAL_LABEL_T;
++            targetNamed = net.localItems.count( named ) > 0;
++        }
++
++        wxLogTrace( wxS( "KICAD_PIN_POINTER" ), wxS( "join: net '%s', %zu items, label %d, power symbol %d" ), net.name,
++                    net.items.size(), named ? 1 : 0, rail ? 1 : 0 );
++
 +        const int    labelWidth = mm( 1.5 * netName.length() + 2.0 );
 +        const double farDistances[] = { 12.7, 25.4, 38.1, 50.8, 76.2, 101.6 };
 +        const double farOffsets[] = { 0.0, 12.7, -12.7, 25.4, -25.4, 38.1, -38.1, 50.8, -50.8, 76.2, -76.2 };
@@ -5158,6 +5483,15 @@ index 00000000..b9e8f51c
 +
 +                    if( !areaIsFree( *screen, labelBox, ROOM::CLEAN, nullptr ) )
 +                        continue;
++
++                    if( netPower )
++                    {
++                        netPower->SetPosition( end );
++
++                        if( netPower->GetBodyBoundingBox().Intersects( part->GetBodyBoundingBox() )
++                            || !areaIsFree( *screen, netPower->GetBoundingBox(), ROOM::CLEAN, nullptr ) )
++                            continue;
++                    }
 +
 +                    if( power )
 +                    {
@@ -5221,15 +5555,17 @@ index 00000000..b9e8f51c
 +    else if( nearPin )
 +    {
 +        const VECTOR2I wiredPin = nearPin->GetPosition();
++        const VECTOR2I corner = chosen.verticalFirst ? VECTOR2I( target.x, wiredPin.y )
++                                                     : VECTOR2I( wiredPin.x, target.y );
 +
-+        if( wiredPin.y == target.y )
++        if( corner == wiredPin || corner == target )
 +        {
 +            addSegment( target, wiredPin );
 +        }
 +        else
 +        {
-+            addSegment( target, VECTOR2I( wiredPin.x, target.y ) );
-+            addSegment( VECTOR2I( wiredPin.x, target.y ), wiredPin );
++            addSegment( target, corner );
++            addSegment( corner, wiredPin );
 +        }
 +    }
 +
@@ -5357,19 +5693,33 @@ index 00000000..b9e8f51c
 +    for( auto& wire : wires )
 +        ordered.push_back( std::move( wire ) );
 +
-+    if( labelled )
++    const bool viaPowerSymbol = labelled && netPower;
++
++    if( viaPowerSymbol )
++    {
++        ordered.push_back( std::move( netPower ) );
++    }
++    else if( labelled )
 +    {
 +        // The same text on the chip pin and at the end of the part's stub joins them.
-+        auto makeLabel = [&]( const VECTOR2I& aPos, int aSpin )
++        auto makeLabel = [&]( const VECTOR2I& aPos, int aSpin ) -> std::unique_ptr<SCH_LABEL_BASE>
 +        {
-+            auto label = std::make_unique<SCH_LABEL>( aPos, netName );
++            std::unique_ptr<SCH_LABEL_BASE> label;
++
++            if( globalName )
++                label = std::make_unique<SCH_GLOBALLABEL>( aPos, netName );
++            else
++                label = std::make_unique<SCH_LABEL>( aPos, netName );
++
 +            label->SetSpinStyle( static_cast<SPIN_STYLE::SPIN>( aSpin ) );
 +            label->SetParent( &m_frame->Schematic() );
 +            return label;
 +        };
 +
 +        ordered.push_back( makeLabel( stubEnd, partSpin ) );
-+        ordered.push_back( makeLabel( target, dir < 0 ? SPIN_STYLE::LEFT : SPIN_STYLE::RIGHT ) );
++
++        if( !targetNamed )
++            ordered.push_back( makeLabel( target, dir < 0 ? SPIN_STYLE::LEFT : SPIN_STYLE::RIGHT ) );
 +    }
 +
 +    for( auto& junction : junctions )
@@ -5393,7 +5743,9 @@ index 00000000..b9e8f51c
 +    wxString chipRef = chip->GetRef( &sheet );
 +    plan->summary = wxString::Format( wxS( "%s (%s) %s %s.%s" ), ref, value, _( "on" ), chipRef, aTarget.GetShownNumber() );
 +
-+    if( labelled )
++    if( viaPowerSymbol )
++        plan->summary += wxString::Format( wxS( " %s %s" ), _( "via power symbol" ), netName );
++    else if( labelled )
 +        plan->summary += wxString::Format( wxS( " %s %s" ), _( "via label" ), netName );
 +
 +    return plan;
@@ -6485,10 +6837,10 @@ index 30365cfe..954624f8 100644
          {
 diff --git a/eeschema/widgets/panel_pin_pointer.cpp b/eeschema/widgets/panel_pin_pointer.cpp
 new file mode 100644
-index 00000000..38bcf1fb
+index 00000000..06e35e35
 --- /dev/null
 +++ b/eeschema/widgets/panel_pin_pointer.cpp
-@@ -0,0 +1,456 @@
+@@ -0,0 +1,557 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -6545,6 +6897,7 @@ index 00000000..38bcf1fb
 +        { wxS( "user_button" ), _( "User" ) },
 +        { wxS( "header_breakout" ), _( "Header" ) },
 +        { wxS( "peripheral" ), _( "Peripheral" ) },
++        { wxS( "switch" ), _( "Switching" ) },
 +    };
 +
 +    auto it = names.find( aRole );
@@ -6561,10 +6914,54 @@ index 00000000..38bcf1fb
 +        { wxS( "tvs_esd" ), _( "TVS diode" ) },    { wxS( "transistor" ), _( "transistor" ) },
 +        { wxS( "crystal" ), _( "crystal" ) },      { wxS( "switch" ), _( "switch" ) },
 +        { wxS( "connector" ), _( "connector" ) },  { wxS( "ic" ), _( "IC" ) },
++        { wxS( "module" ), _( "module" ) },        { wxS( "sensor" ), _( "sensor" ) },
 +    };
 +
 +    auto it = names.find( aFamily );
 +    return it != names.end() ? it->second : aFamily;
++}
++
++
++/// Plain words for the pin function classes of the anchor tables ("i2c_routable" means nothing to a user).
++wxString functionName( const wxString& aFunction )
++{
++    static const std::map<wxString, wxString> names = {
++        { wxS( "gpio" ), _( "GPIO" ) },                  { wxS( "adc" ), _( "ADC" ) },
++        { wxS( "dac" ), _( "DAC" ) },                    { wxS( "touch" ), _( "touch" ) },
++        { wxS( "strapping" ), _( "strapping pin" ) },    { wxS( "boot_select" ), _( "boot select" ) },
++        { wxS( "reset_enable" ), _( "enable / reset" ) },{ wxS( "power_in" ), _( "power input" ) },
++        { wxS( "power_out" ), _( "power" ) },            { wxS( "ground" ), _( "ground" ) },
++        { wxS( "input_only" ), _( "input only" ) },      { wxS( "clock_in" ), _( "clock in" ) },
++        { wxS( "clock_out" ), _( "clock out" ) },        { wxS( "unspecified" ), wxEmptyString },
++    };
++
++    auto it = names.find( aFunction );
++
++    if( it != names.end() )
++        return it->second;
++
++    wxString bus;   // i2c_routable, spi_sck, uart_tx ... -> "I\u00B2C", "SPI SCK", "UART TX"
++    wxString rest = aFunction;
++
++    for( const auto& [prefix, name] : std::initializer_list<std::pair<wxString, wxString>>{
++                 { wxS( "i2c" ), wxS( "I\u00B2C" ) }, { wxS( "i2s" ), wxS( "I\u00B2S" ) },
++                 { wxS( "spi" ), wxS( "SPI" ) },      { wxS( "uart" ), wxS( "UART" ) } } )
++    {
++        if( aFunction.StartsWith( prefix + wxS( "_" ), &rest ) )
++        {
++            bus = name;
++            break;
++        }
++    }
++
++    if( bus.IsEmpty() )
++    {
++        rest = aFunction;
++        rest.Replace( wxS( "_" ), wxS( " " ) );
++        return rest;
++    }
++
++    return rest == wxS( "routable" ) ? bus : bus + wxS( " " ) + rest.Upper();
 +}
 +} // namespace
 +
@@ -6626,8 +7023,11 @@ index 00000000..38bcf1fb
 +    {
 +        m_title->SetLabel( PANEL_PIN_POINTER::FriendlyTitle( aSuggestion ) );
 +        m_percent->SetLabel( wxString::Format( wxS( "%.0f%%" ), aSuggestion.cand.pSeen * 100.0 ) );
-+        m_detail->SetLabel( wxString::Format( _( "Seen in %d of %d designs" ), aSuggestion.cand.nSupport,
-+                                              aSuggestion.cand.nDenominator ) );
++        // Level 0 counts designs using this very chip pin; the back-off levels count pins with the same function.
++        m_detailText = wxString::Format( aSuggestion.cand.backoffLevel == 0 ? _( "Seen in %d of %d designs" )
++                                                                            : _( "Seen on %d of %d similar pins" ),
++                                         aSuggestion.cand.nSupport, aSuggestion.cand.nDenominator );
++        m_detail->SetLabel( m_detailText );
 +
 +        wxString notes;
 +
@@ -6637,15 +7037,19 @@ index 00000000..38bcf1fb
 +                notes += ( notes.IsEmpty() ? wxS( "" ) : wxS( "\n" ) ) + wxString::FromUTF8( reason.text );
 +        }
 +
++        m_noteText = notes;
 +        m_note->SetLabel( notes );
 +        m_note->Show( !notes.IsEmpty() );
-+        SetToolTip( wxString::FromUTF8( aSuggestion.cand.label ) );
++        SetToolTip( wxString::Format( _( "Click, or press %d with the pointer on the pin, to place it" ), m_index + 1 ) );
 +        Layout();
 +    }
 +
 +    void Rewrap( int aWidth )
 +    {
++        // Wrap() writes line breaks into the label, so start from the unwrapped text or a wider panel stays narrow.
++        m_note->SetLabel( m_noteText );
 +        m_note->Wrap( aWidth - 24 );
++        m_detail->SetLabel( m_detailText );
 +        m_detail->Wrap( aWidth - 24 );
 +        Layout();
 +    }
@@ -6690,6 +7094,8 @@ index 00000000..38bcf1fb
 +
 +    int          m_index;
 +    bool         m_previewed = false;
++    wxString     m_detailText;
++    wxString     m_noteText;
 +    wxStaticText* m_rank;
 +    wxStaticText* m_title;
 +    wxStaticText* m_percent;
@@ -6706,6 +7112,7 @@ index 00000000..38bcf1fb
 +    wxString role = roleName( wxString::FromUTF8( aSuggestion.role ) );
 +    wxString value = wxString::FromUTF8( aSuggestion.valueBucket );
 +    wxString title;
++    bool     namesAPart = false;
 +
 +    if( aSuggestion.partOrFamily == "resistor" || aSuggestion.partOrFamily == "capacitor"
 +        || aSuggestion.partOrFamily == "inductor" || aSuggestion.partOrFamily == "ferrite"
@@ -6724,10 +7131,15 @@ index 00000000..38bcf1fb
 +    else
 +    {
 +        title = family + wxS( " (" ) + role.Lower() + wxS( ")" );   // a specific IC / module part key
++        namesAPart = true;
 +    }
 +
 +    if( !value.IsEmpty() && value != wxS( "unknown" ) )
 +        title += wxS( ", " ) + value;
++
++    // Capitalise words we wrote ("switch transistor"); part keys keep their own spelling.
++    if( !title.IsEmpty() && !namesAPart )
++        title[0] = wxToupper( title[0] );
 +
 +    return title;
 +}
@@ -6768,6 +7180,11 @@ index 00000000..38bcf1fb
 +        m_rowsSizer->Add( row, 0, wxEXPAND | wxBOTTOM, 4 );
 +    }
 +
++    m_orderNote = new wxStaticText( this, wxID_ANY, wxEmptyString );
++    m_orderNote->SetFont( info );
++    m_orderNote->SetForegroundColour( wxSystemSettings::GetColour( wxSYS_COLOUR_GRAYTEXT ) );
++    m_orderNote->Hide();
++
 +    m_flagsTitle = new wxStaticText( this, wxID_ANY, _( "Warnings" ) );
 +    m_flagsTitle->SetFont( bold );
 +    m_flagsTitle->Hide();
@@ -6787,6 +7204,7 @@ index 00000000..38bcf1fb
 +    main->Add( m_functionsLabel, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8 );
 +    main->Add( m_messageLabel, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8 );
 +    main->Add( m_rowsSizer, 0, wxEXPAND | wxLEFT | wxRIGHT, 6 );
++    main->Add( m_orderNote, 0, wxEXPAND | wxLEFT | wxRIGHT, 8 );
 +    main->Add( m_flagsTitle, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8 );
 +    main->Add( m_flagsText, 0, wxEXPAND | wxLEFT | wxRIGHT, 8 );
 +    main->AddStretchSpacer( 1 );
@@ -6822,7 +7240,7 @@ index 00000000..38bcf1fb
 +
 +void PANEL_PIN_POINTER::SetStatus( const wxString& aText )
 +{
-+    m_statusLabel->SetLabel( aText );
++    m_statusText = aText;
 +    rewrap();
 +}
 +
@@ -6831,12 +7249,14 @@ index 00000000..38bcf1fb
 +{
 +    m_pinLabel->SetLabel( wxEmptyString );
 +    m_functionsLabel->SetLabel( wxEmptyString );
-+    m_messageLabel->SetLabel( aMessage );
++    m_messageText = aMessage;
++    m_messageLabel->SetForegroundColour( wxSystemSettings::GetColour( wxSYS_COLOUR_WINDOWTEXT ) );
 +    m_messageLabel->Show( !aMessage.IsEmpty() );
 +
 +    for( PIN_POINTER_SUGGESTION_ROW* row : m_rows )
 +        row->Hide();
 +
++    m_orderNote->Hide();
 +    m_flagsTitle->Hide();
 +    m_flagsText->Hide();
 +    rewrap();
@@ -6871,16 +7291,28 @@ index 00000000..38bcf1fb
 +    wxString functions;
 +
 +    for( const std::string& fn : aResult.functions )
-+        functions += ( functions.IsEmpty() ? wxS( "" ) : wxS( ", " ) ) + wxString::FromUTF8( fn );
++    {
++        wxString name = functionName( wxString::FromUTF8( fn ) );
++
++        if( !name.IsEmpty() )
++            functions += ( functions.IsEmpty() ? wxS( "" ) : wxS( ", " ) ) + name;
++    }
 +
 +    m_functionsLabel->SetLabel( functions );
 +
-+    if( aResult.abstain )
-+        m_messageLabel->SetLabel( _( "Not enough examples for this pin to suggest anything." ) );
-+    else
-+        m_messageLabel->SetLabel( wxEmptyString );
++    wxString message;
 +
-+    m_messageLabel->Show( aResult.abstain );
++    for( const std::string& warning : aResult.pinWarnings )
++        message += ( message.IsEmpty() ? wxS( "" ) : wxS( "\n" ) ) + wxString::FromUTF8( warning );
++
++    if( message.IsEmpty() && aResult.abstain )
++        message = _( "Not enough examples for this pin to suggest anything." );
++
++    m_messageLabel->SetForegroundColour( aResult.pinWarnings.empty()
++                                                 ? wxSystemSettings::GetColour( wxSYS_COLOUR_WINDOWTEXT )
++                                                 : wxColour( 0x84, 0x1F, 0x27 ) );
++    m_messageText = message;
++    m_messageLabel->Show( !message.IsEmpty() );
 +
 +    for( size_t i = 0; i < m_rows.size(); ++i )
 +    {
@@ -6895,6 +7327,15 @@ index 00000000..38bcf1fb
 +        }
 +    }
 +
++    // The order reflects what is already on the sheet, so the shares need not fall from row to row.
++    bool descending = true;
++
++    for( size_t i = 1; i < aResult.top3.size(); ++i )
++        descending &= aResult.top3[i].cand.pSeen <= aResult.top3[i - 1].cand.pSeen;
++
++    m_orderText = _( "Ordered to fit what is already on your sheet. The percentage is how often designs do it." );
++    m_orderNote->Show( aResult.contextRanked && !descending );
++
 +    wxString flags;
 +
 +    for( const PP_FLAG& flag : aResult.flags )
@@ -6903,7 +7344,7 @@ index 00000000..38bcf1fb
 +            flags += ( flags.IsEmpty() ? wxS( "" ) : wxS( "\n" ) ) + wxString::FromUTF8( flag.pin + ": " + flag.description );
 +    }
 +
-+    m_flagsText->SetLabel( flags );
++    m_flagsRaw = flags;
 +    m_flagsTitle->Show( !flags.IsEmpty() );
 +    m_flagsText->Show( !flags.IsEmpty() );
 +    rewrap();
@@ -6924,7 +7365,11 @@ index 00000000..38bcf1fb
 +
 +void PANEL_PIN_POINTER::onSize( wxSizeEvent& aEvent )
 +{
-+    rewrap();
++    // Only a new width needs new line breaks.  Re-wrapping on every size event would loop: changing a label's text
++    // changes its size, which lays the pane out again.
++    if( GetClientSize().x - FromDIP( 20 ) != m_wrapWidth )
++        rewrap();
++
 +    aEvent.Skip();
 +}
 +
@@ -6932,10 +7377,18 @@ index 00000000..38bcf1fb
 +void PANEL_PIN_POINTER::rewrap()
 +{
 +    int width = GetClientSize().x - FromDIP( 20 );
++    m_wrapWidth = width;
++
++    // Wrap() writes line breaks into the label, so always start again from the unwrapped text.
++    m_messageLabel->SetLabel( m_messageText );
++    m_orderNote->SetLabel( m_orderText );
++    m_flagsText->SetLabel( m_flagsRaw );
++    m_statusLabel->SetLabel( m_statusText );
 +
 +    if( width > 40 )
 +    {
 +        m_messageLabel->Wrap( width );
++        m_orderNote->Wrap( width );
 +        m_flagsText->Wrap( width );
 +        m_statusLabel->Wrap( width );
 +
@@ -6947,10 +7400,10 @@ index 00000000..38bcf1fb
 +}
 diff --git a/eeschema/widgets/panel_pin_pointer.h b/eeschema/widgets/panel_pin_pointer.h
 new file mode 100644
-index 00000000..7d9d6e5b
+index 00000000..455d401c
 --- /dev/null
 +++ b/eeschema/widgets/panel_pin_pointer.h
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,108 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -7046,6 +7499,14 @@ index 00000000..7d9d6e5b
 +    wxStaticText*                            m_flagsTitle;
 +    wxStaticText*                            m_flagsText;
 +    wxStaticText*                            m_statusLabel;
++    wxStaticText*                            m_orderNote;
++
++    // Unwrapped copies of the wrapped labels.
++    wxString                                 m_messageText;
++    wxString                                 m_orderText;
++    wxString                                 m_flagsRaw;
++    wxString                                 m_statusText;
++    int                                      m_wrapWidth = -1;
 +    wxBoxSizer*                              m_rowsSizer;
 +    std::vector<PIN_POINTER_SUGGESTION_ROW*> m_rows;
 +};

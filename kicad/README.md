@@ -59,10 +59,11 @@ plan in the repository history.
 
 | Check | Command | Result of the last run |
 |---|---|---|
-| Golden parity (300 payloads, 888 feature vectors ...) | `ctest` in the engine build, or `pp_test_parity` | 153,350 checks, 0 failures (also under ASan + UBSan) |
-| Whole-corpus parity (every train and validation event) | `scripts/make_corpus_sweep.py` (v2) / `make_corpus_sweep_v3.py` (context model), then `pp_corpus_sweep` | v2 265,188 and v3 264,700 queries, 0 differences, 0 exceptions |
-| Mutation fuzzing | `pp_fuzz_queries` (ASan / UBSan builds) | 360,000+ mutated queries, no crash or non-finite score |
+| Golden parity (300 payloads, 888 feature vectors ...) | `ctest` in the engine build, or `pp_test_parity` | 0 failures (2026-12-23) |
+| Whole-corpus parity (every train and validation event) | `scripts/make_corpus_sweep.py` (v2) / `make_corpus_sweep_v3.py` (context model), then `pp_corpus_sweep` | v2 265,188 and v3 264,700 queries, 0 differences (2026-12-06); v3 validation sweep after the new rules, 45,760 queries, 0 differences |
+| Mutation fuzzing | `pp_fuzz_queries` (ASan / UBSan builds) | 360,000+ mutated queries, no crash or non-finite score; 14,704 more after the new rules (ASan + UBSan) |
 | Placement in the real editor | `tests/e2e/place_matrix.py`, `erc_sweep.py` | 96 of 120 placed, 10 deliberate refusals, undo 12/12 |
+| Placement on a virtual display (no real pointer) | `tests/e2e/virtual_matrix.py`, then `verify_netlists.py` | 91 cases on 7 sheets (2026-12-23): 78 saved placements, netlist intact in all (no net split or merged), 7/7 undo restored, no second net name |
 | Live facts versus the Python reference | `tests/e2e/dump_sweep.py` | 9,910 pins on 327 real designs: top-3 identical on all |
 | Top-3 parity on the demo sheets, latency | `tests/e2e/top3_parity.py` | 163 of 163 comparable pins equal; warm median 1.5 ms |
 | Idle CPU and memory | `tests/e2e/idle_probe.py` | 0.0 % idle off and on; +10 MiB, 35 ms model load |

@@ -1,11 +1,12 @@
 # Pin-Pointer inside KiCad — user guide
 
 Pin-Pointer is built into Eeschema (the schematic editor). Hover a pin of a supported chip and the editor suggests the
-three parts most designers connect there; one key places the part, wires it, and adds its supply symbol.
+the three parts designers most often connect there; one key places the part, wires it, and adds its supply symbol.
 Everything runs inside the editor: no second window, no clipboard, no helper process.
 
-Supported chips: ESP32-WROOM-32, ATmega328P, STM32F103, RP2040, AMS1117. Suggestions come from 27,996 real
-open-source schematics and are *statistics, not design advice*: always check them against the datasheet.
+Supported chips: ESP32-WROOM-32, ATmega328P, STM32F103, RP2040, AMS1117. Suggestions come from the 2,511
+open-source designs that use these chips (of 27,996 schematics scanned). They are *statistics, not design advice*:
+always check them against the datasheet.
 
 ## Turning it on
 
@@ -20,14 +21,19 @@ While it is **Off** the editor does no Pin-Pointer work at all.
 ## Using it
 
 1. Move the pointer onto a pin of a supported chip. A few milliseconds later the panel lists up to three suggestions,
-   each with the role of the part (pull-up, bypass ...), how many designs wire it that way ("Seen in N of M designs"), and datasheet notes. The suggestion for the first row is drawn on the canvas as a ghost: part, wires and
-   supply symbol exactly where they would go.
-   The order takes into account what the chip already carries on its other pins (a pin that has a pull-up is offered a
-   bypass capacitor first, for example); the percentage is how often designs do it, so it need not be descending.
+   each with the role of the part (pull-up, bypass ...), how often it is wired that way, and datasheet notes. The
+   suggestion for the first row is drawn on the canvas as a ghost: part, wires and supply symbol exactly where they
+   would go.
+   * **"Seen in N of M designs"** counts designs that use this very chip pin. For a rarely used pin the panel says
+     **"Seen on N of M similar pins"** instead: the count is then over pins with the same function.
+   * **Order:** the ranking also looks at what is already on your sheet, so the percentages need not fall from row to
+     row. The panel says so when that happens.
+   * A pin whose net already has a pull-up is not offered another pull-up first (same for pull-downs), and parts
+     Pin-Pointer cannot place are listed last.
 2. Hover a row in the panel to preview that suggestion instead.
 3. Place it:
    * press **1**, **2** or **3** with the pointer still on the pin, or
-   * click the row (implemented, but not covered by the automated tests: they cannot send mouse clicks).
+   * click the row.
 4. **Esc** dismisses the ghost. **Ctrl+Z** removes a placed suggestion in one step (part, wires, supply symbol and
    junction together).
 
@@ -41,14 +47,17 @@ Pin-Pointer never changes the schematic until you place a suggestion, and never 
   ends on the new wire a junction dot is added.
 * Pull-ups hang from +3V3; pull-downs, bypass capacitors, crystal loads, ESD diodes and buttons go to GND, using real
   KiCad power symbols.
-* On a crowded pin where no clean route exists, the part is put in free space and joined to the pin with a net label
-  (for example `U1_GPIO22`), the way a person would do it. The ghost tells you ("via label").
+* A pin on the top or bottom of a chip is left straight up or down first, then sideways.
+* On a crowded pin where no clean route exists, the part is put in free space and joined to the pin by name. If the
+  pin's net already has a label or a power symbol, the part gets the same one; otherwise a label such as `U1_GPIO22` is
+  added at both ends. The ghost and the status line tell you which.
 * If the suggestion names a part that is not in the installed libraries, nothing is placed and the panel says why.
 
 ### Warnings
 
 A second list ("Warnings") shows pins of the same chip that usually have a part you did not add — for example an
-ESP32 `EN` pin without a pull-up — and datasheet constraints (strapping pins, input-only pins, flash pins).
+ESP32 `EN` pin without a pull-up. Datasheet constraints are shown on the pin itself (strapping pins, input-only pins).
+On an ESP32 flash pin (SD0, SD1, SD2, SD3, CLK, CMD) nothing is suggested: the panel says to leave it unconnected.
 
 ## Installing
 
@@ -66,5 +75,6 @@ distribution KiCad, and it keeps its own settings if you point `KICAD_CONFIG_HOM
 * Top-3 accuracy on unseen repositories is about 48 % (see `docs/RESULTS.md`): the right answer is in the three rows
   roughly every other time.
 * The first hover of a session loads the model (about 20 ms); later hovers take about 2 ms.
-* Suggestions for unnamed generic parts (shown as "Unnamed part") cannot be placed: no library symbol can be chosen.
+* Some suggestions are a specific module or IC by part name; they can only be placed if a symbol of that name is in the
+  installed libraries, and are placed unwired.
 * A part that needs no rail (for example a clamp diode) is placed with its second pin open; ERC will list it until you wire it.

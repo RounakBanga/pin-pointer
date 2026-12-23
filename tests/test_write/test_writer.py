@@ -11,6 +11,7 @@ from pathlib import Path
 from pinpointer.kicad.writer import apply_suggestion, restore_backup
 from pinpointer.normalize.anchors import AnchorRegistry
 from pinpointer.parse import parse_schematic
+from tests._data import needs_corpus
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -65,6 +66,7 @@ def test_apply_connector_and_lint_cli(tmp_path):
     assert "flags" in out.output
 
 
+@needs_corpus(10)
 def test_apply_10_real_schematics(tmp_path):
     anchors = AnchorRegistry(ROOT / "configs" / "anchors.yaml")
     candidates = sorted(glob.glob(str(ROOT / "demo" / "*.kicad_sch"))) + sorted(

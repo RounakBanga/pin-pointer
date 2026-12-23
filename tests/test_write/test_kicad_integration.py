@@ -13,6 +13,7 @@ from pinpointer.kicad.scripting_console_plugin import (
     suggest,
 )
 from pinpointer.service.app import create_app
+from tests._data import needs_models
 
 ROOT = Path(__file__).resolve().parents[2]
 DEMO_DIR = ROOT / "demo"
@@ -32,6 +33,7 @@ def test_demo_schematics_export_cleanly_in_kicad_cli(tmp_path: Path):
         assert proc.returncode == 0, f"{sch.name} failed kicad-cli: {proc.stderr}"
 
 
+@needs_models
 def test_scripting_console_plugin_suggest_flags_and_install(tmp_path: Path):
     sch = DEMO_DIR / "esp32_wroom_32_67c7c4b729df48c2.kicad_sch"
 

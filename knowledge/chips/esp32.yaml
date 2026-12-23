@@ -27,28 +27,39 @@ constraints:
     source: "ESP32 Technical Reference Manual, Section 4.10"
     verified: false
   - pin: GPIO6
+    pin_aliases: ["SCK/CLK", "CLK", "SCK/CLK/GPIO6/U1CTS"]     # the names KiCad symbols give this pin
     type: flash_reserved
-    description: "GPIO6-11 connected to integrated SPI flash — do not use"
+    description: "GPIO6 is wired to the module's own SPI flash — leave it unconnected"
     source: "ESP32-WROOM-32 Datasheet, Section 2.2"
     verified: false
   - pin: GPIO7
+    pin_aliases: ["SDO/SD0", "SD0", "SDO/SD0/GPIO7"]     # the names KiCad symbols give this pin
     type: flash_reserved
+    description: "GPIO7 is wired to the module's own SPI flash — leave it unconnected"
     source: "ESP32-WROOM-32 Datasheet, Section 2.2"
     verified: false
   - pin: GPIO8
+    pin_aliases: ["SDI/SD1", "SD1", "SDI/SD1/GPIO8"]     # the names KiCad symbols give this pin
     type: flash_reserved
+    description: "GPIO8 is wired to the module's own SPI flash — leave it unconnected"
     source: "ESP32-WROOM-32 Datasheet, Section 2.2"
     verified: false
   - pin: GPIO9
+    pin_aliases: ["SHD/SD2", "SD2", "SHD/SD2/GPIO9"]     # the names KiCad symbols give this pin
     type: flash_reserved
+    description: "GPIO9 is wired to the module's own SPI flash — leave it unconnected"
     source: "ESP32-WROOM-32 Datasheet, Section 2.2"
     verified: false
   - pin: GPIO10
+    pin_aliases: ["SWP/SD3", "SD3", "SWP/SD3/GPIO10"]     # the names KiCad symbols give this pin
     type: flash_reserved
+    description: "GPIO10 is wired to the module's own SPI flash — leave it unconnected"
     source: "ESP32-WROOM-32 Datasheet, Section 2.2"
     verified: false
   - pin: GPIO11
+    pin_aliases: ["SCS/CMD", "CMD", "SCS/CMD/GPIO11/U1RTS"]     # the names KiCad symbols give this pin
     type: flash_reserved
+    description: "GPIO11 is wired to the module's own SPI flash — leave it unconnected"
     source: "ESP32-WROOM-32 Datasheet, Section 2.2"
     verified: false
   - pin: GPIO12
@@ -72,9 +83,10 @@ expected_attachments:
     severity: info
     source: "ESP32 Hardware Design Guidelines, Section 2.3"
     verified: false
-  - pin: "3V3"
+  - pin: VDD
+    pin_aliases: ["3V3"]                 # KiCad's stock symbol says VDD, other libraries 3V3
     attachment: "capacitor:bypass_to_gnd:100nF"
-    description: "100nF decoupling capacitor near 3V3 pin"
+    description: "100nF decoupling capacitor close to the 3.3 V supply pin"
     prevalence_expected: 0.80
     severity: warning
     source: "ESP32-WROOM-32 Datasheet, Section 4"

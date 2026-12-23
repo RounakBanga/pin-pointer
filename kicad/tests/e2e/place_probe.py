@@ -147,7 +147,7 @@ def run(sheet, chip_ref, pin_number, rank, undo=False, shot=False):
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir()
         shutil.copy(sheet, d / Path(sheet).name)
-        for sub in set(re.findall(r'"Sheetfile" "([^"]+)"', Path(sheet).read_text())):   # only its own sub-sheets
+        for sub in set(re.findall(r'"Sheet ?file" "([^"]+)"', Path(sheet).read_text())):   # only its own sub-sheets
             if (Path(sheet).parent / sub).exists():
                 shutil.copy(Path(sheet).parent / sub, d / sub)
     live = live_dir / Path(sheet).name
@@ -157,7 +157,7 @@ def run(sheet, chip_ref, pin_number, rank, undo=False, shot=False):
         base_dir = WORKDIR / "base"
         shutil.rmtree(base_dir, ignore_errors=True)
         base_dir.mkdir()
-        for sub in set(re.findall(r'"Sheetfile" "([^"]+)"', original)):
+        for sub in set(re.findall(r'"Sheet ?file" "([^"]+)"', original)):
             if (Path(sheet).parent / sub).exists():
                 shutil.copy(Path(sheet).parent / sub, base_dir / sub)
         shutil.copy(sheet, base_dir / Path(sheet).name)

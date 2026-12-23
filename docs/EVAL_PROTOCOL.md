@@ -181,3 +181,45 @@ change, no tuning.
 and scored ONCE on `kw_external.pkl`. C replaces B in the editor only if, on the external set in the deployment condition, its
 design-deduplicated Top-3 is at least 1.0 point above B's (point estimate) and its event-weighted Top-3 is not lower. Otherwise B
 stays and the result is reported. The Amendment 3 filter policy is chosen independently of this.
+
+---
+
+## Amendment 5 (2026-12-22, written before measuring)
+
+*Provenance:* this amendment was written before the measurements it governs, but it was committed together with their
+results, so unlike amendments 1 to 4 the git history does not show that it came first. The unplaceable-label paragraph and
+the clarification about supply-like pin names were added before any result was seen, on the same terms.
+
+**Why.** Using the editor on a nearly empty sheet (a bare ESP32) showed two faults: after an EN pull-up was placed a second one
+was still ranked first, and on some pins the context ranker put a rarely used part first (a capacitor at 11 % above a part at
+35 %). Training and every earlier measurement used hide-events from COMPLETE designs, so the ranker was never tested on a
+sheet that is still being drawn.
+
+**Sparse condition (validation only).** For every `loo_val` event keep k other attached parts of the same chip, drawn at random
+(seed from design, chip and hidden part), for k = 0, 2 and 5: chip context, pin net and board parts are cut down to them.
+Sparse numbers are the mean over the three k.
+
+**Weak-first rate.** Share of events whose first suggestion has a Stage 1 share below one third of the largest share in the
+shortlist.
+
+**Candidates.** Current B; `freq` (Stage 1 + rules, no re-ranker); G1(N) = `freq` while the chip carries fewer than N other
+parts, B otherwise, N in {1, 3, 6, 10}; G2(a) = B, but a candidate with share below a x (largest share) may not rank above one
+at or above that floor, a in {0.25, 0.33, 0.5}; G3 = B's recipe retrained with half of the training events given a random
+subset of their context (same features, same parameters).
+
+**Rule.** A candidate is eligible if (i) on complete validation its design-deduplicated and event-weighted Top-3 are each no
+more than 0.5 points below B; (ii) on sparse validation its design-deduplicated Top-3 and Top-1 are each no more than 0.5
+points below the better of B and `freq`; (iii) its sparse weak-first rate is at most half of B's. Among the eligible the one with
+the highest mean of complete and sparse design Top-3 is taken; within 0.2 points, the simpler one (G2, then G1, then G3). If
+none is eligible, B stays and the result is reported.
+
+**Second pull resistor (a domain rule, not a model).** On a signal pin (no power or ground function or supply-like pin name) whose net already carries
+a pull-up (pull-down) resistor, further pull-up (pull-down) resistor candidates are moved to the end of the list. The opposite
+direction is left alone (dividers). Adopted if neither design nor event Top-3 on complete validation drops by more than 0.1
+point.
+
+The external set is spent and is not used for either choice.
+
+**Unplaceable labels (added 2026-12-23, before measuring).** Labels of family `other` or without a part name cannot be placed
+by the editor and tell the user nothing ("other (other)"). They are moved to the end of the list. Adopted unless design or
+event Top-3 on complete validation drops by more than 1.0 point; the cost is reported either way.

@@ -100,13 +100,16 @@ private:
     /// Build the query for a hovered pin from the live schematic and show the engine's answer.
     void suggestFor( const SCH_PIN& aPin, bool aShowGhost = true );
 
+    /// Rebuild KiCad's connection index if it does not know @a aPin (seen right after opening an older file).
+    void ensureConnectivity( const SCH_PIN& aPin );
+
     void onAcceptEvent( wxCommandEvent& aEvent );
     void onPreviewEvent( wxCommandEvent& aEvent );
 
     /// The pin the panel currently shows suggestions for, or nullptr when the schematic changed under it.
     SCH_PIN* targetPin() const;
 
-    void clearGhost();
+    void clearGhost( bool aRefresh = true );
 
     /// Diagnostics: with KICAD_PINPOINTER_DUMP=<file> set, the facts and suggestions for every anchor-chip pin of the
     /// loaded sheet are appended to <file> as one JSON line per pin, then the editor closes.  Used by the sweeps
@@ -130,6 +133,7 @@ private:
     PP_RESULT m_lastResult;            ///< what the panel shows; the suggestions the keys and rows act on
     KIID      m_targetSymbol;          ///< the chip of the last hovered pin (the pin itself is found again by number)
     wxString  m_targetPinNumber;
+    const void* m_rebuiltScreen = nullptr;   ///< sheet whose connection index was already rebuilt
     std::unique_ptr<PIN_POINTER_PLACEMENT> m_ghost;   ///< preview currently on the canvas
 
     std::unique_ptr<wxTimer> m_dumpTimer;   ///< only exists in dump mode

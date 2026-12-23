@@ -120,7 +120,8 @@ std::unique_ptr<PP_MODEL> PP_MODEL::LoadString( const std::string& aJson, std::s
         PP_RULES::CHIP_RULES rules;
 
         for( const json& c : r.value( "constraints", json::array() ) )
-            rules.constraints.push_back( { c.value( "pin", "" ), c.value( "type", "" ), c.value( "description", "" ) } );
+            rules.constraints.push_back( { c.value( "pin", "" ), c.value( "type", "" ), c.value( "description", "" ),
+                                           c.value( "pin_aliases", std::vector<std::string>() ) } );
 
         for( const json& e : r.value( "expected_attachments", json::array() ) )
         {
@@ -133,6 +134,7 @@ std::unique_ptr<PP_MODEL> PP_MODEL::LoadString( const std::string& aJson, std::s
             if( e.contains( "prevalence_expected" ) && e["prevalence_expected"].is_number() )
                 exp.prevalenceExpected = e["prevalence_expected"].get<double>();
 
+            exp.aliases = e.value( "pin_aliases", std::vector<std::string>() );
             rules.expected.push_back( std::move( exp ) );
         }
 
@@ -179,7 +181,10 @@ std::unique_ptr<PP_MODEL> PP_MODEL::LoadString( const std::string& aJson, std::s
     model->featureNames = strList( s2.value( "feature_names", json::array() ) );
 
     if( s2.contains( "context" ) )
+    {
         model->contextVocab = strList( s2["context"].value( "vocab", json::array() ) );
+        model->contextMinParts = s2["context"].value( "min_parts", 0 );
+    }
 
     if( s2.contains( "lightgbm" ) && s2["lightgbm"].is_string() )
     {

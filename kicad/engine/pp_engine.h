@@ -38,6 +38,10 @@ public:
     /// Top-3 suggestions, omission flags and rule notes for one hovered anchor-chip pin.
     PP_RESULT Suggest( const PP_QUERY& aQuery ) const;
 
+    /// Ranking rules applied after the re-ranker (port of rules/repeat.py): a net is pulled once, and parts the
+    /// editor cannot place go last.
+    static void Demote( std::vector<PP_CANDIDATE>& aCandidates, const PP_QUERY& aQuery );
+
     /// Stage 2 feature vector for one candidate, in the model's feature order.
     std::vector<float> BuildFeatureVector( const PP_CANDIDATE& aCandidate, const PP_QUERY& aQuery ) const;
 

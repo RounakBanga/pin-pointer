@@ -54,6 +54,7 @@ wxString roleName( const wxString& aRole )
         { wxS( "user_button" ), _( "User" ) },
         { wxS( "header_breakout" ), _( "Header" ) },
         { wxS( "peripheral" ), _( "Peripheral" ) },
+        { wxS( "switch" ), _( "Switching" ) },
     };
 
     auto it = names.find( aRole );
@@ -70,10 +71,54 @@ wxString familyName( const wxString& aFamily )
         { wxS( "tvs_esd" ), _( "TVS diode" ) },    { wxS( "transistor" ), _( "transistor" ) },
         { wxS( "crystal" ), _( "crystal" ) },      { wxS( "switch" ), _( "switch" ) },
         { wxS( "connector" ), _( "connector" ) },  { wxS( "ic" ), _( "IC" ) },
+        { wxS( "module" ), _( "module" ) },        { wxS( "sensor" ), _( "sensor" ) },
     };
 
     auto it = names.find( aFamily );
     return it != names.end() ? it->second : aFamily;
+}
+
+
+/// Plain words for the pin function classes of the anchor tables ("i2c_routable" means nothing to a user).
+wxString functionName( const wxString& aFunction )
+{
+    static const std::map<wxString, wxString> names = {
+        { wxS( "gpio" ), _( "GPIO" ) },                  { wxS( "adc" ), _( "ADC" ) },
+        { wxS( "dac" ), _( "DAC" ) },                    { wxS( "touch" ), _( "touch" ) },
+        { wxS( "strapping" ), _( "strapping pin" ) },    { wxS( "boot_select" ), _( "boot select" ) },
+        { wxS( "reset_enable" ), _( "enable / reset" ) },{ wxS( "power_in" ), _( "power input" ) },
+        { wxS( "power_out" ), _( "power" ) },            { wxS( "ground" ), _( "ground" ) },
+        { wxS( "input_only" ), _( "input only" ) },      { wxS( "clock_in" ), _( "clock in" ) },
+        { wxS( "clock_out" ), _( "clock out" ) },        { wxS( "unspecified" ), wxEmptyString },
+    };
+
+    auto it = names.find( aFunction );
+
+    if( it != names.end() )
+        return it->second;
+
+    wxString bus;   // i2c_routable, spi_sck, uart_tx ... -> "I\u00B2C", "SPI SCK", "UART TX"
+    wxString rest = aFunction;
+
+    for( const auto& [prefix, name] : std::initializer_list<std::pair<wxString, wxString>>{
+                 { wxS( "i2c" ), wxS( "I\u00B2C" ) }, { wxS( "i2s" ), wxS( "I\u00B2S" ) },
+                 { wxS( "spi" ), wxS( "SPI" ) },      { wxS( "uart" ), wxS( "UART" ) } } )
+    {
+        if( aFunction.StartsWith( prefix + wxS( "_" ), &rest ) )
+        {
+            bus = name;
+            break;
+        }
+    }
+
+    if( bus.IsEmpty() )
+    {
+        rest = aFunction;
+        rest.Replace( wxS( "_" ), wxS( " " ) );
+        return rest;
+    }
+
+    return rest == wxS( "routable" ) ? bus : bus + wxS( " " ) + rest.Upper();
 }
 } // namespace
 
@@ -135,8 +180,11 @@ public:
     {
         m_title->SetLabel( PANEL_PIN_POINTER::FriendlyTitle( aSuggestion ) );
         m_percent->SetLabel( wxString::Format( wxS( "%.0f%%" ), aSuggestion.cand.pSeen * 100.0 ) );
-        m_detail->SetLabel( wxString::Format( _( "Seen in %d of %d designs" ), aSuggestion.cand.nSupport,
-                                              aSuggestion.cand.nDenominator ) );
+        // Level 0 counts designs using this very chip pin; the back-off levels count pins with the same function.
+        m_detailText = wxString::Format( aSuggestion.cand.backoffLevel == 0 ? _( "Seen in %d of %d designs" )
+                                                                            : _( "Seen on %d of %d similar pins" ),
+                                         aSuggestion.cand.nSupport, aSuggestion.cand.nDenominator );
+        m_detail->SetLabel( m_detailText );
 
         wxString notes;
 
@@ -146,15 +194,19 @@ public:
                 notes += ( notes.IsEmpty() ? wxS( "" ) : wxS( "\n" ) ) + wxString::FromUTF8( reason.text );
         }
 
+        m_noteText = notes;
         m_note->SetLabel( notes );
         m_note->Show( !notes.IsEmpty() );
-        SetToolTip( wxString::FromUTF8( aSuggestion.cand.label ) );
+        SetToolTip( wxString::Format( _( "Click, or press %d with the pointer on the pin, to place it" ), m_index + 1 ) );
         Layout();
     }
 
     void Rewrap( int aWidth )
     {
+        // Wrap() writes line breaks into the label, so start from the unwrapped text or a wider panel stays narrow.
+        m_note->SetLabel( m_noteText );
         m_note->Wrap( aWidth - 24 );
+        m_detail->SetLabel( m_detailText );
         m_detail->Wrap( aWidth - 24 );
         Layout();
     }
@@ -199,6 +251,8 @@ private:
 
     int          m_index;
     bool         m_previewed = false;
+    wxString     m_detailText;
+    wxString     m_noteText;
     wxStaticText* m_rank;
     wxStaticText* m_title;
     wxStaticText* m_percent;
@@ -215,6 +269,7 @@ wxString PANEL_PIN_POINTER::FriendlyTitle( const PP_SUGGESTION& aSuggestion )
     wxString role = roleName( wxString::FromUTF8( aSuggestion.role ) );
     wxString value = wxString::FromUTF8( aSuggestion.valueBucket );
     wxString title;
+    bool     namesAPart = false;
 
     if( aSuggestion.partOrFamily == "resistor" || aSuggestion.partOrFamily == "capacitor"
         || aSuggestion.partOrFamily == "inductor" || aSuggestion.partOrFamily == "ferrite"
@@ -233,10 +288,15 @@ wxString PANEL_PIN_POINTER::FriendlyTitle( const PP_SUGGESTION& aSuggestion )
     else
     {
         title = family + wxS( " (" ) + role.Lower() + wxS( ")" );   // a specific IC / module part key
+        namesAPart = true;
     }
 
     if( !value.IsEmpty() && value != wxS( "unknown" ) )
         title += wxS( ", " ) + value;
+
+    // Capitalise words we wrote ("switch transistor"); part keys keep their own spelling.
+    if( !title.IsEmpty() && !namesAPart )
+        title[0] = wxToupper( title[0] );
 
     return title;
 }
@@ -277,6 +337,11 @@ PANEL_PIN_POINTER::PANEL_PIN_POINTER( wxWindow* aParent ) :
         m_rowsSizer->Add( row, 0, wxEXPAND | wxBOTTOM, 4 );
     }
 
+    m_orderNote = new wxStaticText( this, wxID_ANY, wxEmptyString );
+    m_orderNote->SetFont( info );
+    m_orderNote->SetForegroundColour( wxSystemSettings::GetColour( wxSYS_COLOUR_GRAYTEXT ) );
+    m_orderNote->Hide();
+
     m_flagsTitle = new wxStaticText( this, wxID_ANY, _( "Warnings" ) );
     m_flagsTitle->SetFont( bold );
     m_flagsTitle->Hide();
@@ -296,6 +361,7 @@ PANEL_PIN_POINTER::PANEL_PIN_POINTER( wxWindow* aParent ) :
     main->Add( m_functionsLabel, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8 );
     main->Add( m_messageLabel, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8 );
     main->Add( m_rowsSizer, 0, wxEXPAND | wxLEFT | wxRIGHT, 6 );
+    main->Add( m_orderNote, 0, wxEXPAND | wxLEFT | wxRIGHT, 8 );
     main->Add( m_flagsTitle, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8 );
     main->Add( m_flagsText, 0, wxEXPAND | wxLEFT | wxRIGHT, 8 );
     main->AddStretchSpacer( 1 );
@@ -331,7 +397,7 @@ bool PANEL_PIN_POINTER::IsSuggestionsEnabled() const
 
 void PANEL_PIN_POINTER::SetStatus( const wxString& aText )
 {
-    m_statusLabel->SetLabel( aText );
+    m_statusText = aText;
     rewrap();
 }
 
@@ -340,12 +406,14 @@ void PANEL_PIN_POINTER::ShowIdle( const wxString& aMessage )
 {
     m_pinLabel->SetLabel( wxEmptyString );
     m_functionsLabel->SetLabel( wxEmptyString );
-    m_messageLabel->SetLabel( aMessage );
+    m_messageText = aMessage;
+    m_messageLabel->SetForegroundColour( wxSystemSettings::GetColour( wxSYS_COLOUR_WINDOWTEXT ) );
     m_messageLabel->Show( !aMessage.IsEmpty() );
 
     for( PIN_POINTER_SUGGESTION_ROW* row : m_rows )
         row->Hide();
 
+    m_orderNote->Hide();
     m_flagsTitle->Hide();
     m_flagsText->Hide();
     rewrap();
@@ -380,16 +448,28 @@ void PANEL_PIN_POINTER::ShowResult( const PP_RESULT& aResult )
     wxString functions;
 
     for( const std::string& fn : aResult.functions )
-        functions += ( functions.IsEmpty() ? wxS( "" ) : wxS( ", " ) ) + wxString::FromUTF8( fn );
+    {
+        wxString name = functionName( wxString::FromUTF8( fn ) );
+
+        if( !name.IsEmpty() )
+            functions += ( functions.IsEmpty() ? wxS( "" ) : wxS( ", " ) ) + name;
+    }
 
     m_functionsLabel->SetLabel( functions );
 
-    if( aResult.abstain )
-        m_messageLabel->SetLabel( _( "Not enough examples for this pin to suggest anything." ) );
-    else
-        m_messageLabel->SetLabel( wxEmptyString );
+    wxString message;
 
-    m_messageLabel->Show( aResult.abstain );
+    for( const std::string& warning : aResult.pinWarnings )
+        message += ( message.IsEmpty() ? wxS( "" ) : wxS( "\n" ) ) + wxString::FromUTF8( warning );
+
+    if( message.IsEmpty() && aResult.abstain )
+        message = _( "Not enough examples for this pin to suggest anything." );
+
+    m_messageLabel->SetForegroundColour( aResult.pinWarnings.empty()
+                                                 ? wxSystemSettings::GetColour( wxSYS_COLOUR_WINDOWTEXT )
+                                                 : wxColour( 0x84, 0x1F, 0x27 ) );
+    m_messageText = message;
+    m_messageLabel->Show( !message.IsEmpty() );
 
     for( size_t i = 0; i < m_rows.size(); ++i )
     {
@@ -404,6 +484,15 @@ void PANEL_PIN_POINTER::ShowResult( const PP_RESULT& aResult )
         }
     }
 
+    // The order reflects what is already on the sheet, so the shares need not fall from row to row.
+    bool descending = true;
+
+    for( size_t i = 1; i < aResult.top3.size(); ++i )
+        descending &= aResult.top3[i].cand.pSeen <= aResult.top3[i - 1].cand.pSeen;
+
+    m_orderText = _( "Ordered to fit what is already on your sheet. The percentage is how often designs do it." );
+    m_orderNote->Show( aResult.contextRanked && !descending );
+
     wxString flags;
 
     for( const PP_FLAG& flag : aResult.flags )
@@ -412,7 +501,7 @@ void PANEL_PIN_POINTER::ShowResult( const PP_RESULT& aResult )
             flags += ( flags.IsEmpty() ? wxS( "" ) : wxS( "\n" ) ) + wxString::FromUTF8( flag.pin + ": " + flag.description );
     }
 
-    m_flagsText->SetLabel( flags );
+    m_flagsRaw = flags;
     m_flagsTitle->Show( !flags.IsEmpty() );
     m_flagsText->Show( !flags.IsEmpty() );
     rewrap();
@@ -433,7 +522,11 @@ void PANEL_PIN_POINTER::onToggle( wxCommandEvent& aEvent )
 
 void PANEL_PIN_POINTER::onSize( wxSizeEvent& aEvent )
 {
-    rewrap();
+    // Only a new width needs new line breaks.  Re-wrapping on every size event would loop: changing a label's text
+    // changes its size, which lays the pane out again.
+    if( GetClientSize().x - FromDIP( 20 ) != m_wrapWidth )
+        rewrap();
+
     aEvent.Skip();
 }
 
@@ -441,10 +534,18 @@ void PANEL_PIN_POINTER::onSize( wxSizeEvent& aEvent )
 void PANEL_PIN_POINTER::rewrap()
 {
     int width = GetClientSize().x - FromDIP( 20 );
+    m_wrapWidth = width;
+
+    // Wrap() writes line breaks into the label, so always start again from the unwrapped text.
+    m_messageLabel->SetLabel( m_messageText );
+    m_orderNote->SetLabel( m_orderText );
+    m_flagsText->SetLabel( m_flagsRaw );
+    m_statusLabel->SetLabel( m_statusText );
 
     if( width > 40 )
     {
         m_messageLabel->Wrap( width );
+        m_orderNote->Wrap( width );
         m_flagsText->Wrap( width );
         m_statusLabel->Wrap( width );
 

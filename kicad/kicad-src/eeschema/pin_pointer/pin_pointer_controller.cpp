@@ -19,6 +19,8 @@
 
 #include <pin_pointer/pin_pointer_controller.h>
 
+#include <advanced_config.h>
+#include <connectivity/conn_facade.h>
 #include <eeschema_settings.h>
 #include <base_units.h>
 #include <paths.h>
@@ -141,6 +143,9 @@ void PIN_POINTER_CONTROLLER::runDump()
 
         for( SCH_PIN* pin : symbol->GetPins( &sheet ) )
         {
+            if( pin->IsConnectable() )
+                ensureConnectivity( *pin );
+
             std::optional<PP_QUERY> query = builder.Build( *pin, sheet );
 
             if( !query )
@@ -312,7 +317,7 @@ SCH_PIN* PIN_POINTER_CONTROLLER::targetPin() const
 }
 
 
-void PIN_POINTER_CONTROLLER::clearGhost()
+void PIN_POINTER_CONTROLLER::clearGhost( bool aRefresh )
 {
     if( !m_ghost )
         return;
@@ -325,7 +330,7 @@ void PIN_POINTER_CONTROLLER::clearGhost()
 
     m_ghost.reset();
 
-    if( m_frame->GetCanvas() )
+    if( aRefresh && m_frame->GetCanvas() )
         m_frame->GetCanvas()->Refresh();
 }
 
@@ -337,7 +342,7 @@ void PIN_POINTER_CONTROLLER::PreviewSuggestion( int aIndex )
 
     const auto t0 = clock::now();
 
-    clearGhost();
+    clearGhost( false );   // repainted once, by whoever asked for the new preview
 
     const auto t1 = clock::now();
     SCH_PIN*   pin = targetPin();
@@ -437,6 +442,10 @@ void PIN_POINTER_CONTROLLER::onAcceptEvent( wxCommandEvent& aEvent )
 void PIN_POINTER_CONTROLLER::onPreviewEvent( wxCommandEvent& aEvent )
 {
     PreviewSuggestion( aEvent.GetInt() );
+
+    // The pointer is over the panel, so no canvas event will repaint it: ask for that, or the preview stays invisible.
+    if( m_frame->GetCanvas() )
+        m_frame->GetCanvas()->Refresh();
 }
 
 
@@ -537,6 +546,28 @@ void PIN_POINTER_CONTROLLER::OnMotion( const SCH_COLLECTOR* aCollector, const VE
 }
 
 
+void PIN_POINTER_CONTROLLER::ensureConnectivity( const SCH_PIN& aPin )
+{
+    // KiCad can open an older file with a connection index that does not know the pins on screen until the first
+    // edit rebuilds it: every pin then looks unconnected.  A connected schematic has an entry for every pin.
+    if( !ADVANCED_CFG::GetCfg().m_ConnectivityEngine || m_frame->GetScreen() == m_rebuiltScreen )
+        return;
+
+    SCHEMATIC& schematic = m_frame->Schematic();
+
+    if( schematic.Connectivity().GetSubgraphForItem( aPin.m_Uuid, m_frame->GetCurrentSheet().PathRef() ) )
+        return;
+
+    m_rebuiltScreen = m_frame->GetScreen();   // once per loaded sheet, whatever the outcome
+    schematic.RebuildConnectivity();          // connectivity only: the schematic itself is not touched
+
+    if( m_builder )
+        m_builder->Invalidate();
+
+    wxLogTrace( traceMask, wxS( "connection index did not know the pin: rebuilt" ) );
+}
+
+
 void PIN_POINTER_CONTROLLER::suggestFor( const SCH_PIN& aPin, bool aShowGhost )
 {
     clearGhost();
@@ -553,6 +584,8 @@ void PIN_POINTER_CONTROLLER::suggestFor( const SCH_PIN& aPin, bool aShowGhost )
                                                                  file.GetFullName() );
         m_builderFile = file.GetFullName();
     }
+
+    ensureConnectivity( aPin );
 
     PIN_POINTER_QUERY_BUILDER& builder = *m_builder;
 

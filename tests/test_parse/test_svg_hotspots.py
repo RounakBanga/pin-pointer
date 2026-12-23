@@ -9,8 +9,10 @@ from pinpointer.desktop.svg_style import recolor_kicad_svg
 from pinpointer.normalize.anchors import AnchorRegistry
 from pinpointer.parse import parse_schematic
 from pinpointer.service.engine import export_kicad_svg
+from tests._data import needs_corpus
 
 
+@needs_corpus(20)
 def test_pin_hotspots_within_svg_viewbox_20_sheets():
     root = Path(__file__).resolve().parents[2]
     AnchorRegistry(root / "configs" / "anchors.yaml")
