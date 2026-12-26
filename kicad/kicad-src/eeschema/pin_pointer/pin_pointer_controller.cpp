@@ -19,9 +19,12 @@
 
 #include <pin_pointer/pin_pointer_controller.h>
 
+#include <pin_pointer/engine/pp_text.h>
+
 #include <advanced_config.h>
 #include <connectivity/conn_facade.h>
 #include <eeschema_settings.h>
+#include <undo_redo_container.h>
 #include <base_units.h>
 #include <paths.h>
 #include <pin_pointer/pin_pointer_placer.h>
@@ -36,6 +39,7 @@
 #include <widgets/panel_pin_pointer.h>
 
 #include <algorithm>
+#include <set>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -74,6 +78,7 @@ PIN_POINTER_CONTROLLER::PIN_POINTER_CONTROLLER( SCH_EDIT_FRAME* aFrame, PANEL_PI
     m_frame->Bind( EVT_PIN_POINTER_ENABLE, &PIN_POINTER_CONTROLLER::onEnableEvent, this );
     m_frame->Bind( EVT_PIN_POINTER_ACCEPT, &PIN_POINTER_CONTROLLER::onAcceptEvent, this );
     m_frame->Bind( EVT_PIN_POINTER_PREVIEW, &PIN_POINTER_CONTROLLER::onPreviewEvent, this );
+    m_frame->Bind( EVT_PIN_POINTER_ESSENTIALS, &PIN_POINTER_CONTROLLER::onEssentialsEvent, this );
 
     startDumpIfRequested();
 }
@@ -84,6 +89,7 @@ PIN_POINTER_CONTROLLER::~PIN_POINTER_CONTROLLER()
     m_frame->Unbind( EVT_PIN_POINTER_ENABLE, &PIN_POINTER_CONTROLLER::onEnableEvent, this );
     m_frame->Unbind( EVT_PIN_POINTER_ACCEPT, &PIN_POINTER_CONTROLLER::onAcceptEvent, this );
     m_frame->Unbind( EVT_PIN_POINTER_PREVIEW, &PIN_POINTER_CONTROLLER::onPreviewEvent, this );
+    m_frame->Unbind( EVT_PIN_POINTER_ESSENTIALS, &PIN_POINTER_CONTROLLER::onEssentialsEvent, this );
 }
 
 
@@ -420,6 +426,202 @@ bool PIN_POINTER_CONTROLLER::AcceptSuggestion( int aIndex )
 }
 
 
+std::vector<std::pair<PP_NEED, wxString>> PIN_POINTER_CONTROLLER::missingEssentials( SCH_SYMBOL& aChip )
+{
+    std::vector<std::pair<PP_NEED, wxString>> missing;
+
+    if( !m_builder || !EnsureModel() )
+        return missing;
+
+    const SCH_SHEET_PATH&     sheet = m_frame->GetCurrentSheet();
+    PIN_POINTER_PLACER        placer( m_frame );
+    std::vector<SCH_PIN*>     pins = aChip.GetPins( &sheet );
+    std::vector<PP_PIN_FACTS> facts;
+    std::vector<wxString>     numbers;
+    std::set<std::pair<int, int>> seen;
+    std::string               chipKey;
+
+    // Stacked pins share one connection point: keep the visible one.
+    std::stable_partition( pins.begin(), pins.end(), []( const SCH_PIN* aPin ) { return aPin->IsVisible(); } );
+
+    for( SCH_PIN* pin : pins )
+    {
+        if( !seen.insert( { pin->GetPosition().x, pin->GetPosition().y } ).second )
+            continue;
+
+        std::optional<PP_QUERY> query = m_builder->Build( *pin, sheet );
+
+        if( !query )
+            continue;
+
+        chipKey = query->chipKey;
+        PP_PIN_FACTS fact{ query->pinKey, pin->GetShownName().ToStdString(), {}, placer.IsPowered( *pin ) };
+
+        for( const PP_ATTACHMENT& attachment : query->netAttachments )
+            fact.netLabels.push_back( attachment.label );
+
+        facts.push_back( std::move( fact ) );
+        numbers.push_back( pin->GetNumber() );
+    }
+
+    for( PP_NEED& need : m_model->rules.Essentials( chipKey, facts ) )
+    {
+        const wxString number = numbers[need.pin];
+        missing.emplace_back( std::move( need ), number );
+    }
+
+    return missing;
+}
+
+
+void PIN_POINTER_CONTROLLER::showEssentials( SCH_SYMBOL& aChip )
+{
+    const std::vector<std::pair<PP_NEED, wxString>> missing = missingEssentials( aChip );
+    wxString                                        details;
+    std::string                                     chipKey;
+
+    for( const auto& [need, number] : missing )
+    {
+        SCH_PIN* pin = aChip.GetPin( number );
+        details += wxString::Format( wxS( "%s: %s%s\n" ), pin ? pin->GetShownName() : number,
+                                     wxString::FromUTF8( need.label.empty() ? need.rail : need.value ),
+                                     need.why.empty() ? wxString()
+                                                      : wxS( " (" ) + wxString::FromUTF8( need.why ) + wxS( ")" ) );
+    }
+
+    if( m_lastResult.chipKey.size() )
+        details += wxS( "\n" ) + wxString::FromUTF8( m_model->rules.EssentialsSource( m_lastResult.chipKey ) );
+
+    m_panel->SetEssentials( static_cast<int>( missing.size() ), details );
+
+    if( !missing.empty() )
+    {
+        const wxPoint centre = m_panel->GetEssentialsCentre();
+        wxLogTrace( traceMask, wxS( "essentials offered %zu at %d,%d" ), missing.size(), centre.x, centre.y );
+    }
+}
+
+
+int PIN_POINTER_CONTROLLER::AddEssentials()
+{
+    if( !m_enabled || m_targetSymbol == niluuid )
+        return 0;
+
+    const KIID     symbolId = m_targetSymbol;
+    const wxString hovered = m_targetPinNumber;
+
+    auto chip = [&]() -> SCH_SYMBOL*
+    {
+        SCH_SHEET_PATH sheet;
+        SCH_ITEM*      item = m_frame->Schematic().ResolveItem( symbolId, &sheet, true );
+        return item && item->Type() == SCH_SYMBOL_T ? static_cast<SCH_SYMBOL*>( item ) : nullptr;
+    };
+
+    if( !chip() )
+        return 0;
+
+    const std::vector<std::pair<PP_NEED, wxString>> missing = missingEssentials( *chip() );
+    PIN_POINTER_PLACER                              placer( m_frame );
+    wxString                                        why;
+    int                                             added = 0;
+    int                                             failed = 0;
+
+    clearGhost();
+
+    for( const auto& [need, number] : missing )
+    {
+        SCH_SYMBOL* symbol = chip();   // every commit may have rebuilt what was derived from the sheet
+        SCH_PIN*    pin = symbol ? symbol->GetPin( number ) : nullptr;
+
+        if( !pin )
+            continue;
+
+        std::unique_ptr<PIN_POINTER_PLACEMENT> plan;
+
+        if( need.label.empty() )
+        {
+            plan = placer.PlanPower( *pin, need.rail, &why );
+        }
+        else
+        {
+            std::vector<std::string> parts = PP_TEXT::Split( need.label, ':' );
+            PP_SUGGESTION            suggestion;
+            suggestion.cand.label = need.label;
+            suggestion.partOrFamily = parts[0];
+            suggestion.role = parts.size() > 1 ? parts[1] : std::string();
+            suggestion.valueBucket = parts.size() > 2 ? parts[2] : std::string();
+            suggestion.value = need.value;
+            suggestion.supplyRail = need.rail;
+            plan = placer.Plan( *pin, suggestion, &why );
+        }
+
+        if( plan && placer.Commit( *plan ) )
+        {
+            ++added;
+        }
+        else
+        {
+            ++failed;
+            wxLogTrace( traceMask, wxS( "essential not placed on %s: %s" ), number, why );
+        }
+    }
+
+    mergeUndoSteps( added );
+    wxLogTrace( traceMask, wxS( "essentials: %d added, %d failed" ), added, failed );
+
+    // Read the pin again so the panel reflects what is there now.
+    m_targetSymbol = symbolId;
+    m_targetPinNumber = hovered;
+
+    if( SCH_PIN* again = targetPin() )
+        suggestFor( *again, false );
+
+    m_panel->SetStatus( failed ? wxString::Format( _( "Added %d essentials, %d did not fit: %s" ), added, failed, why )
+                               : wxString::Format( _( "Added %d essentials. One Undo removes them all." ), added ) );
+    return added;
+}
+
+
+void PIN_POINTER_CONTROLLER::mergeUndoSteps( int aCount )
+{
+    // Each part is committed on its own so that the next one is planned around it.  The schematic editor ignores
+    // APPEND_UNDO, so the steps are folded into one here: one Undo takes back everything.
+    if( aCount < 2 )
+        return;
+
+    std::vector<std::unique_ptr<PICKED_ITEMS_LIST>> steps;
+
+    for( int i = 0; i < aCount; ++i )
+    {
+        if( PICKED_ITEMS_LIST* step = m_frame->PopCommandFromUndoList() )
+            steps.emplace_back( step );
+    }
+
+    if( steps.empty() )
+        return;
+
+    PICKED_ITEMS_LIST* all = steps.back().release();   // the oldest
+    steps.pop_back();
+
+    for( auto step = steps.rbegin(); step != steps.rend(); ++step )
+    {
+        for( unsigned i = 0; i < ( *step )->GetCount(); ++i )
+            all->PushItem( ( *step )->GetItemWrapper( i ) );
+
+        ( *step )->ClearItemsList();   // the items now belong to the merged step
+    }
+
+    m_frame->PushCommandToUndoList( all );
+}
+
+
+void PIN_POINTER_CONTROLLER::onEssentialsEvent( wxCommandEvent& )
+{
+    AddEssentials();
+    m_frame->GetCanvas()->SetFocus();   // the click left the keyboard on the panel: Ctrl+Z must reach the editor
+}
+
+
 void PIN_POINTER_CONTROLLER::Dismiss()
 {
     if( m_targetSymbol == niluuid && !m_ghost )
@@ -436,6 +638,7 @@ void PIN_POINTER_CONTROLLER::Dismiss()
 void PIN_POINTER_CONTROLLER::onAcceptEvent( wxCommandEvent& aEvent )
 {
     AcceptSuggestion( aEvent.GetInt() );
+    m_frame->GetCanvas()->SetFocus();   // so Ctrl+Z works straight after a click
 }
 
 
@@ -615,6 +818,8 @@ void PIN_POINTER_CONTROLLER::suggestFor( const SCH_PIN& aPin, bool aShowGhost )
 
         if( aShowGhost && !result.abstain && !result.top3.empty() )
             PreviewSuggestion( 0 );
+
+        showEssentials( *const_cast<SCH_SYMBOL*>( symbol ) );
     }
 
     m_panel->SetStatus( wxString::Format( _( "Suggested in %.1f ms" ), ms ) );

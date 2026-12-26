@@ -54,10 +54,23 @@ public:
         std::vector<std::string> aliases;
     };
 
+    struct ESSENTIAL
+    {
+        std::vector<std::string> pins;   ///< any of these pin names or keys
+        std::string              label;
+        std::string              value;
+        std::string              rail;
+        bool                     perPin = false;   ///< one for every such pin, not one per chip
+        std::string              power;            ///< a bare power symbol instead of a part
+        std::string              why;
+    };
+
     struct CHIP_RULES
     {
         std::vector<CONSTRAINT> constraints;
         std::vector<EXPECTED>   expected;
+        std::vector<ESSENTIAL>  essentials;
+        std::string             essentialsSource;   ///< the manufacturer document the list comes from
     };
 
     struct CHECK
@@ -71,6 +84,12 @@ public:
 
     CHECK CheckPinConstraints( const std::string& aChipKey, const std::string& aPinKey,
                                const std::string& aLabel ) const;
+
+    /// The essential parts and power symbols this chip still lacks, in the order to add them.
+    std::vector<PP_NEED> Essentials( const std::string& aChipKey, const std::vector<PP_PIN_FACTS>& aPins ) const;
+
+    /// The document the essentials of a chip come from (empty when it has none).
+    std::string EssentialsSource( const std::string& aChipKey ) const;
 
     /// Why nothing at all should be connected to this pin (empty for an ordinary pin).
     std::vector<std::string> PinWarnings( const std::string& aChipKey, const std::string& aPinKey ) const;

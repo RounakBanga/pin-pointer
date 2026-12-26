@@ -19,3 +19,18 @@ expected_attachments:
     severity: warning
     source: "AMS1117 Datasheet"
     verified: false
+
+# What the chip needs to be powered and to start, wired by one click.  Values from the manufacturer's own
+# document named below (read 2026-12-26); crystals are left out because they span two pins.
+essentials_source: 'Advanced Monolithic Systems AMS1117 datasheet: application hints, Figure 1'
+essentials:
+- pins: [VIN]
+  label: capacitor:bypass_to_gnd:1µF-10µF
+  value: 10uF
+  why: input capacitor (10 uF tantalum)
+- pins: [VOUT]
+  label: capacitor:bypass_to_gnd:10µF-100µF
+  value: 22uF
+  why: needed for stability (22 uF solid tantalum)
+- pins: [GND]
+  power: GND

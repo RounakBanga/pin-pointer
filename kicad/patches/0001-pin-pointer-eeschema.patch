@@ -239,10 +239,10 @@ index e2b5d6a5..fe4828cf 100644
      viewMenu->AppendSeparator();
 diff --git a/eeschema/pin_pointer/engine/CMakeLists.txt b/eeschema/pin_pointer/engine/CMakeLists.txt
 new file mode 100644
-index 00000000..564976a0
+index 00000000..a13f639e
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/CMakeLists.txt
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,77 @@
 +# Pin-Pointer native engine.
 +#
 +# Standalone (parity tests against the Python reference):
@@ -297,6 +297,9 @@ index 00000000..564976a0
 +    add_executable( pp_corpus_sweep tests/corpus_sweep.cpp )
 +    target_link_libraries( pp_corpus_sweep PRIVATE pinpointer_engine )
 +
++    add_executable( pp_test_essentials tests/test_essentials.cpp )
++    target_link_libraries( pp_test_essentials PRIVATE pinpointer_engine )
++
 +    add_executable( pp_fuzz_queries tests/fuzz_queries.cpp )
 +    target_link_libraries( pp_fuzz_queries PRIVATE pinpointer_engine )
 +
@@ -314,6 +317,7 @@ index 00000000..564976a0
 +    if( PP_CONTEXT_MODEL_FILE )
 +        add_test( NAME pp_context_parity
 +                  COMMAND pp_corpus_sweep ${PP_CONTEXT_MODEL_FILE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden_v3/cases.ndjson )
++        add_test( NAME pp_essentials COMMAND pp_test_essentials ${PP_CONTEXT_MODEL_FILE} )
 +    endif()
 +endif()
 diff --git a/eeschema/pin_pointer/engine/pp_anchors.cpp b/eeschema/pin_pointer/engine/pp_anchors.cpp
@@ -1653,10 +1657,10 @@ index 00000000..3139137e
 +#endif // PP_HINTS_H
 diff --git a/eeschema/pin_pointer/engine/pp_model.cpp b/eeschema/pin_pointer/engine/pp_model.cpp
 new file mode 100644
-index 00000000..28534e41
+index 00000000..813740ba
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_model.cpp
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,221 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -1795,6 +1799,15 @@ index 00000000..28534e41
 +
 +            exp.aliases = e.value( "pin_aliases", std::vector<std::string>() );
 +            rules.expected.push_back( std::move( exp ) );
++        }
++
++        rules.essentialsSource = r.value( "essentials_source", "" );
++
++        for( const json& e : r.value( "essentials", json::array() ) )
++        {
++            rules.essentials.push_back( { e.value( "pins", std::vector<std::string>() ), e.value( "label", "" ),
++                                          e.value( "value", "" ), e.value( "rail", "" ), e.value( "per_pin", false ),
++                                          e.value( "power", "" ), e.value( "why", "" ) } );
 +        }
 +
 +        model->rules.SetChip( r.value( "chip_key", "" ), std::move( rules ) );
@@ -2714,10 +2727,10 @@ index 00000000..e3e7471a
 +#endif // PP_ROLES_H
 diff --git a/eeschema/pin_pointer/engine/pp_rules.cpp b/eeschema/pin_pointer/engine/pp_rules.cpp
 new file mode 100644
-index 00000000..2ed2cb05
+index 00000000..f9c2c41a
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_rules.cpp
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,376 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -2840,6 +2853,92 @@ index 00000000..2ed2cb05
 +    }
 +
 +    return result;
++}
++
++
++std::string PP_RULES::EssentialsSource( const std::string& aChipKey ) const
++{
++    auto it = m_chips.find( aChipKey );
++    return it == m_chips.end() ? std::string() : it->second.essentialsSource;
++}
++
++
++std::vector<PP_NEED> PP_RULES::Essentials( const std::string& aChipKey, const std::vector<PP_PIN_FACTS>& aPins ) const
++{
++    std::vector<PP_NEED> needs;
++    auto                 chip = m_chips.find( aChipKey );
++
++    if( chip == m_chips.end() )
++        return needs;
++
++    auto familyRole = []( const std::string& aLabel )
++    {
++        std::vector<std::string> parts = PP_TEXT::Split( aLabel, ':' );
++        return parts.size() > 1 ? parts[0] + ":" + parts[1] : parts[0];
++    };
++
++    auto named = []( const ESSENTIAL& aItem, const PP_PIN_FACTS& aPin )
++    {
++        return std::find( aItem.pins.begin(), aItem.pins.end(), aPin.pinKey ) != aItem.pins.end()
++               || std::find( aItem.pins.begin(), aItem.pins.end(), aPin.name ) != aItem.pins.end();
++    };
++
++    const std::vector<ESSENTIAL>& items = chip->second.essentials;
++
++    for( const ESSENTIAL& item : items )
++    {
++        // Two capacitors of different size on one pin are two needs: match the size then, only the kind otherwise.
++        bool sized = false;
++
++        for( const ESSENTIAL& other : items )
++        {
++            sized = sized || ( &other != &item && other.pins == item.pins && !other.label.empty()
++                               && familyRole( other.label ) == familyRole( item.label ) );
++        }
++
++        auto has = [&]( const PP_PIN_FACTS& aPin )
++        {
++            if( !item.power.empty() )
++                return aPin.powered;
++
++            for( const std::string& label : aPin.netLabels )
++            {
++                if( sized ? label == item.label : familyRole( label ) == familyRole( item.label ) )
++                    return true;
++            }
++
++            return false;
++        };
++
++        std::vector<size_t> pins;
++
++        for( size_t i = 0; i < aPins.size(); ++i )
++        {
++            if( named( item, aPins[i] ) )
++                pins.push_back( i );
++        }
++
++        if( pins.empty() )
++            continue;
++
++        const bool everyPin = item.perPin || !item.power.empty();
++
++        if( !everyPin && std::any_of( pins.begin(), pins.end(), [&]( size_t i ) { return has( aPins[i] ); } ) )
++            continue;
++
++        for( size_t i : pins )
++        {
++            if( !everyPin || !has( aPins[i] ) )
++            {
++                needs.push_back( { i, item.label, item.value, item.power.empty() ? item.rail : item.power, item.why } );
++
++                if( !everyPin )
++                    break;
++            }
++        }
++    }
++
++    return needs;
 +}
 +
 +
@@ -3010,10 +3109,10 @@ index 00000000..2ed2cb05
 +}
 diff --git a/eeschema/pin_pointer/engine/pp_rules.h b/eeschema/pin_pointer/engine/pp_rules.h
 new file mode 100644
-index 00000000..1bca184b
+index 00000000..e1e6a61c
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_rules.h
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,110 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -3070,10 +3169,23 @@ index 00000000..1bca184b
 +        std::vector<std::string> aliases;
 +    };
 +
++    struct ESSENTIAL
++    {
++        std::vector<std::string> pins;   ///< any of these pin names or keys
++        std::string              label;
++        std::string              value;
++        std::string              rail;
++        bool                     perPin = false;   ///< one for every such pin, not one per chip
++        std::string              power;            ///< a bare power symbol instead of a part
++        std::string              why;
++    };
++
 +    struct CHIP_RULES
 +    {
 +        std::vector<CONSTRAINT> constraints;
 +        std::vector<EXPECTED>   expected;
++        std::vector<ESSENTIAL>  essentials;
++        std::string             essentialsSource;   ///< the manufacturer document the list comes from
 +    };
 +
 +    struct CHECK
@@ -3087,6 +3199,12 @@ index 00000000..1bca184b
 +
 +    CHECK CheckPinConstraints( const std::string& aChipKey, const std::string& aPinKey,
 +                               const std::string& aLabel ) const;
++
++    /// The essential parts and power symbols this chip still lacks, in the order to add them.
++    std::vector<PP_NEED> Essentials( const std::string& aChipKey, const std::vector<PP_PIN_FACTS>& aPins ) const;
++
++    /// The document the essentials of a chip come from (empty when it has none).
++    std::string EssentialsSource( const std::string& aChipKey ) const;
 +
 +    /// Why nothing at all should be connected to this pin (empty for an ordinary pin).
 +    std::vector<std::string> PinWarnings( const std::string& aChipKey, const std::string& aPinKey ) const;
@@ -3680,10 +3798,10 @@ index 00000000..bd1583ea
 +#endif // PP_TEXT_H
 diff --git a/eeschema/pin_pointer/engine/pp_types.h b/eeschema/pin_pointer/engine/pp_types.h
 new file mode 100644
-index 00000000..0f904206
+index 00000000..de999e1d
 --- /dev/null
 +++ b/eeschema/pin_pointer/engine/pp_types.h
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,170 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -3802,6 +3920,27 @@ index 00000000..0f904206
 +    std::string valueBucket;
 +    std::string wiring;
 +    std::vector<PP_REASON> reasons;
++    std::string value;        ///< part value to use instead of the usual one for the label (essentials)
++    std::string supplyRail;   ///< rail the part's supply side connects to ("+3V3", "VCC"), empty for the default
++};
++
++/// What the essentials check needs to know about one physical pin of a chip (stacked pins count once).
++struct PP_PIN_FACTS
++{
++    std::string              pinKey;
++    std::string              name;        ///< the symbol's own pin name
++    std::vector<std::string> netLabels;   ///< parts already on this pin's net
++    bool                     powered = false;   ///< the net already carries a power symbol
++};
++
++/// One part (or power symbol) a chip cannot do without and does not have yet.
++struct PP_NEED
++{
++    size_t      pin = 0;      ///< index into the facts given to PP_RULES::Essentials
++    std::string label;        ///< empty for a bare power symbol
++    std::string value;
++    std::string rail;         ///< supply rail of the part, or the power symbol to add
++    std::string why;
 +};
 +
 +struct PP_FLAG
@@ -3835,10 +3974,10 @@ index 00000000..0f904206
 +#endif // PP_TYPES_H
 diff --git a/eeschema/pin_pointer/pin_pointer_controller.cpp b/eeschema/pin_pointer/pin_pointer_controller.cpp
 new file mode 100644
-index 00000000..71f17ae2
+index 00000000..0ea0b16a
 --- /dev/null
 +++ b/eeschema/pin_pointer/pin_pointer_controller.cpp
-@@ -0,0 +1,654 @@
+@@ -0,0 +1,859 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -3860,9 +3999,12 @@ index 00000000..71f17ae2
 +
 +#include <pin_pointer/pin_pointer_controller.h>
 +
++#include <pin_pointer/engine/pp_text.h>
++
 +#include <advanced_config.h>
 +#include <connectivity/conn_facade.h>
 +#include <eeschema_settings.h>
++#include <undo_redo_container.h>
 +#include <base_units.h>
 +#include <paths.h>
 +#include <pin_pointer/pin_pointer_placer.h>
@@ -3877,6 +4019,7 @@ index 00000000..71f17ae2
 +#include <widgets/panel_pin_pointer.h>
 +
 +#include <algorithm>
++#include <set>
 +#include <chrono>
 +#include <cmath>
 +#include <fstream>
@@ -3915,6 +4058,7 @@ index 00000000..71f17ae2
 +    m_frame->Bind( EVT_PIN_POINTER_ENABLE, &PIN_POINTER_CONTROLLER::onEnableEvent, this );
 +    m_frame->Bind( EVT_PIN_POINTER_ACCEPT, &PIN_POINTER_CONTROLLER::onAcceptEvent, this );
 +    m_frame->Bind( EVT_PIN_POINTER_PREVIEW, &PIN_POINTER_CONTROLLER::onPreviewEvent, this );
++    m_frame->Bind( EVT_PIN_POINTER_ESSENTIALS, &PIN_POINTER_CONTROLLER::onEssentialsEvent, this );
 +
 +    startDumpIfRequested();
 +}
@@ -3925,6 +4069,7 @@ index 00000000..71f17ae2
 +    m_frame->Unbind( EVT_PIN_POINTER_ENABLE, &PIN_POINTER_CONTROLLER::onEnableEvent, this );
 +    m_frame->Unbind( EVT_PIN_POINTER_ACCEPT, &PIN_POINTER_CONTROLLER::onAcceptEvent, this );
 +    m_frame->Unbind( EVT_PIN_POINTER_PREVIEW, &PIN_POINTER_CONTROLLER::onPreviewEvent, this );
++    m_frame->Unbind( EVT_PIN_POINTER_ESSENTIALS, &PIN_POINTER_CONTROLLER::onEssentialsEvent, this );
 +}
 +
 +
@@ -4261,6 +4406,202 @@ index 00000000..71f17ae2
 +}
 +
 +
++std::vector<std::pair<PP_NEED, wxString>> PIN_POINTER_CONTROLLER::missingEssentials( SCH_SYMBOL& aChip )
++{
++    std::vector<std::pair<PP_NEED, wxString>> missing;
++
++    if( !m_builder || !EnsureModel() )
++        return missing;
++
++    const SCH_SHEET_PATH&     sheet = m_frame->GetCurrentSheet();
++    PIN_POINTER_PLACER        placer( m_frame );
++    std::vector<SCH_PIN*>     pins = aChip.GetPins( &sheet );
++    std::vector<PP_PIN_FACTS> facts;
++    std::vector<wxString>     numbers;
++    std::set<std::pair<int, int>> seen;
++    std::string               chipKey;
++
++    // Stacked pins share one connection point: keep the visible one.
++    std::stable_partition( pins.begin(), pins.end(), []( const SCH_PIN* aPin ) { return aPin->IsVisible(); } );
++
++    for( SCH_PIN* pin : pins )
++    {
++        if( !seen.insert( { pin->GetPosition().x, pin->GetPosition().y } ).second )
++            continue;
++
++        std::optional<PP_QUERY> query = m_builder->Build( *pin, sheet );
++
++        if( !query )
++            continue;
++
++        chipKey = query->chipKey;
++        PP_PIN_FACTS fact{ query->pinKey, pin->GetShownName().ToStdString(), {}, placer.IsPowered( *pin ) };
++
++        for( const PP_ATTACHMENT& attachment : query->netAttachments )
++            fact.netLabels.push_back( attachment.label );
++
++        facts.push_back( std::move( fact ) );
++        numbers.push_back( pin->GetNumber() );
++    }
++
++    for( PP_NEED& need : m_model->rules.Essentials( chipKey, facts ) )
++    {
++        const wxString number = numbers[need.pin];
++        missing.emplace_back( std::move( need ), number );
++    }
++
++    return missing;
++}
++
++
++void PIN_POINTER_CONTROLLER::showEssentials( SCH_SYMBOL& aChip )
++{
++    const std::vector<std::pair<PP_NEED, wxString>> missing = missingEssentials( aChip );
++    wxString                                        details;
++    std::string                                     chipKey;
++
++    for( const auto& [need, number] : missing )
++    {
++        SCH_PIN* pin = aChip.GetPin( number );
++        details += wxString::Format( wxS( "%s: %s%s\n" ), pin ? pin->GetShownName() : number,
++                                     wxString::FromUTF8( need.label.empty() ? need.rail : need.value ),
++                                     need.why.empty() ? wxString()
++                                                      : wxS( " (" ) + wxString::FromUTF8( need.why ) + wxS( ")" ) );
++    }
++
++    if( m_lastResult.chipKey.size() )
++        details += wxS( "\n" ) + wxString::FromUTF8( m_model->rules.EssentialsSource( m_lastResult.chipKey ) );
++
++    m_panel->SetEssentials( static_cast<int>( missing.size() ), details );
++
++    if( !missing.empty() )
++    {
++        const wxPoint centre = m_panel->GetEssentialsCentre();
++        wxLogTrace( traceMask, wxS( "essentials offered %zu at %d,%d" ), missing.size(), centre.x, centre.y );
++    }
++}
++
++
++int PIN_POINTER_CONTROLLER::AddEssentials()
++{
++    if( !m_enabled || m_targetSymbol == niluuid )
++        return 0;
++
++    const KIID     symbolId = m_targetSymbol;
++    const wxString hovered = m_targetPinNumber;
++
++    auto chip = [&]() -> SCH_SYMBOL*
++    {
++        SCH_SHEET_PATH sheet;
++        SCH_ITEM*      item = m_frame->Schematic().ResolveItem( symbolId, &sheet, true );
++        return item && item->Type() == SCH_SYMBOL_T ? static_cast<SCH_SYMBOL*>( item ) : nullptr;
++    };
++
++    if( !chip() )
++        return 0;
++
++    const std::vector<std::pair<PP_NEED, wxString>> missing = missingEssentials( *chip() );
++    PIN_POINTER_PLACER                              placer( m_frame );
++    wxString                                        why;
++    int                                             added = 0;
++    int                                             failed = 0;
++
++    clearGhost();
++
++    for( const auto& [need, number] : missing )
++    {
++        SCH_SYMBOL* symbol = chip();   // every commit may have rebuilt what was derived from the sheet
++        SCH_PIN*    pin = symbol ? symbol->GetPin( number ) : nullptr;
++
++        if( !pin )
++            continue;
++
++        std::unique_ptr<PIN_POINTER_PLACEMENT> plan;
++
++        if( need.label.empty() )
++        {
++            plan = placer.PlanPower( *pin, need.rail, &why );
++        }
++        else
++        {
++            std::vector<std::string> parts = PP_TEXT::Split( need.label, ':' );
++            PP_SUGGESTION            suggestion;
++            suggestion.cand.label = need.label;
++            suggestion.partOrFamily = parts[0];
++            suggestion.role = parts.size() > 1 ? parts[1] : std::string();
++            suggestion.valueBucket = parts.size() > 2 ? parts[2] : std::string();
++            suggestion.value = need.value;
++            suggestion.supplyRail = need.rail;
++            plan = placer.Plan( *pin, suggestion, &why );
++        }
++
++        if( plan && placer.Commit( *plan ) )
++        {
++            ++added;
++        }
++        else
++        {
++            ++failed;
++            wxLogTrace( traceMask, wxS( "essential not placed on %s: %s" ), number, why );
++        }
++    }
++
++    mergeUndoSteps( added );
++    wxLogTrace( traceMask, wxS( "essentials: %d added, %d failed" ), added, failed );
++
++    // Read the pin again so the panel reflects what is there now.
++    m_targetSymbol = symbolId;
++    m_targetPinNumber = hovered;
++
++    if( SCH_PIN* again = targetPin() )
++        suggestFor( *again, false );
++
++    m_panel->SetStatus( failed ? wxString::Format( _( "Added %d essentials, %d did not fit: %s" ), added, failed, why )
++                               : wxString::Format( _( "Added %d essentials. One Undo removes them all." ), added ) );
++    return added;
++}
++
++
++void PIN_POINTER_CONTROLLER::mergeUndoSteps( int aCount )
++{
++    // Each part is committed on its own so that the next one is planned around it.  The schematic editor ignores
++    // APPEND_UNDO, so the steps are folded into one here: one Undo takes back everything.
++    if( aCount < 2 )
++        return;
++
++    std::vector<std::unique_ptr<PICKED_ITEMS_LIST>> steps;
++
++    for( int i = 0; i < aCount; ++i )
++    {
++        if( PICKED_ITEMS_LIST* step = m_frame->PopCommandFromUndoList() )
++            steps.emplace_back( step );
++    }
++
++    if( steps.empty() )
++        return;
++
++    PICKED_ITEMS_LIST* all = steps.back().release();   // the oldest
++    steps.pop_back();
++
++    for( auto step = steps.rbegin(); step != steps.rend(); ++step )
++    {
++        for( unsigned i = 0; i < ( *step )->GetCount(); ++i )
++            all->PushItem( ( *step )->GetItemWrapper( i ) );
++
++        ( *step )->ClearItemsList();   // the items now belong to the merged step
++    }
++
++    m_frame->PushCommandToUndoList( all );
++}
++
++
++void PIN_POINTER_CONTROLLER::onEssentialsEvent( wxCommandEvent& )
++{
++    AddEssentials();
++    m_frame->GetCanvas()->SetFocus();   // the click left the keyboard on the panel: Ctrl+Z must reach the editor
++}
++
++
 +void PIN_POINTER_CONTROLLER::Dismiss()
 +{
 +    if( m_targetSymbol == niluuid && !m_ghost )
@@ -4277,6 +4618,7 @@ index 00000000..71f17ae2
 +void PIN_POINTER_CONTROLLER::onAcceptEvent( wxCommandEvent& aEvent )
 +{
 +    AcceptSuggestion( aEvent.GetInt() );
++    m_frame->GetCanvas()->SetFocus();   // so Ctrl+Z works straight after a click
 +}
 +
 +
@@ -4456,6 +4798,8 @@ index 00000000..71f17ae2
 +
 +        if( aShowGhost && !result.abstain && !result.top3.empty() )
 +            PreviewSuggestion( 0 );
++
++        showEssentials( *const_cast<SCH_SYMBOL*>( symbol ) );
 +    }
 +
 +    m_panel->SetStatus( wxString::Format( _( "Suggested in %.1f ms" ), ms ) );
@@ -4495,10 +4839,10 @@ index 00000000..71f17ae2
 +}
 diff --git a/eeschema/pin_pointer/pin_pointer_controller.h b/eeschema/pin_pointer/pin_pointer_controller.h
 new file mode 100644
-index 00000000..7864e604
+index 00000000..f1ea151a
 --- /dev/null
 +++ b/eeschema/pin_pointer/pin_pointer_controller.h
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,164 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -4537,6 +4881,7 @@ index 00000000..7864e604
 +class PANEL_PIN_POINTER;
 +class SCH_COLLECTOR;
 +class SCH_PIN;
++class SCH_SYMBOL;
 +class PIN_POINTER_QUERY_BUILDER;
 +struct PIN_POINTER_PLACEMENT;
 +
@@ -4585,6 +4930,14 @@ index 00000000..7864e604
 +     */
 +    bool AcceptSuggestion( int aIndex );
 +
++    /**
++     * Add every part and power symbol the hovered chip cannot do without and does not have yet, as one undoable
++     * step (knowledge/chips: values from each manufacturer's own reference circuit).
++     *
++     * @return the number of parts and symbols added.
++     */
++    int AddEssentials();
++
 +    /// Remove the ghost and forget the pin the suggestions were for (Escape).
 +    void Dismiss();
 +
@@ -4604,6 +4957,16 @@ index 00000000..7864e604
 +    /// Rebuild KiCad's connection index if it does not know @a aPin (seen right after opening an older file).
 +    void ensureConnectivity( const SCH_PIN& aPin );
 +
++    /// The missing essentials of one chip, each with the number of the pin it goes on.
++    std::vector<std::pair<PP_NEED, wxString>> missingEssentials( SCH_SYMBOL& aChip );
++
++    /// Tell the panel how many essentials the chip of the hovered pin still lacks.
++    void showEssentials( SCH_SYMBOL& aChip );
++
++    void onEssentialsEvent( wxCommandEvent& aEvent );
++
++    /// Fold the last @a aCount undo steps into one.
++    void mergeUndoSteps( int aCount );
 +    void onAcceptEvent( wxCommandEvent& aEvent );
 +    void onPreviewEvent( wxCommandEvent& aEvent );
 +
@@ -4646,10 +5009,10 @@ index 00000000..7864e604
 +#endif // PIN_POINTER_CONTROLLER_H
 diff --git a/eeschema/pin_pointer/pin_pointer_placer.cpp b/eeschema/pin_pointer/pin_pointer_placer.cpp
 new file mode 100644
-index 00000000..53aa0f65
+index 00000000..aefecf4b
 --- /dev/null
 +++ b/eeschema/pin_pointer/pin_pointer_placer.cpp
-@@ -0,0 +1,1124 @@
+@@ -0,0 +1,1227 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -5082,7 +5445,12 @@ index 00000000..53aa0f65
 +    if( !libSymbol )
 +        return fail( wxString::Format( _( "Symbol %s could not be loaded." ), libId.GetUniStringLibId() ) );
 +
-+    const std::string rail = info.shape == PART_SHAPE::TRANSISTOR ? "GND" : railForRole( aSuggestion.role );
++    std::string rail = info.shape == PART_SHAPE::TRANSISTOR ? "GND" : railForRole( aSuggestion.role );
++    const bool  fromAbove = rail == "+3V3";   // a pull-up hangs from its rail
++
++    // The essentials name the rail their chip uses (VCC on an ATmega, not +3V3).
++    if( fromAbove && !aSuggestion.supplyRail.empty() )
++        rail = aSuggestion.supplyRail;
 +    LIB_SYMBOL*       railLib = nullptr;
 +    LIB_ID            railId;
 +
@@ -5133,6 +5501,9 @@ index 00000000..53aa0f65
 +    const char* modal = modalValue( aSuggestion.cand.label );
 +    wxString    value = modal ? wxString::FromUTF8( modal ) : wxString::FromUTF8( info.value );
 +
++    if( !aSuggestion.value.empty() )
++        value = wxString::FromUTF8( aSuggestion.value );
++
 +    if( info.shape != PART_SHAPE::LIBRARY_PART )
 +    {
 +        part->SetValueFieldText( value );
@@ -5177,8 +5548,8 @@ index 00000000..53aa0f65
 +        SCH_PIN* bottom = extremePin( *part, sheet, true, true );
 +
 +        // A pull-up hangs from +3V3 above it: its lower pin meets the chip.  Everything else hangs down.
-+        nearPin = rail == "+3V3" ? bottom : top;
-+        farPin = rail == "+3V3" ? top : bottom;
++        nearPin = fromAbove ? bottom : top;
++        farPin = fromAbove ? top : bottom;
 +        break;
 +    }
 +    case PART_SHAPE::HORIZONTAL_TWO_PIN:
@@ -5211,9 +5582,24 @@ index 00000000..53aa0f65
 +        power->SetRef( &sheet, refs.Next( "#PWR", 2 ) );
 +    }
 +
++    std::unique_ptr<SCH_SYMBOL> supply;   ///< sits on the part's chip-side pin and powers pin and part
++
++    if( !aSuggestion.supplyRail.empty() && !fromAbove && nearPin && !IsPowered( aTarget ) )
++    {
++        const LIB_ID supplyId( wxS( "power" ), wxString::FromUTF8( aSuggestion.supplyRail ) );
++        LIB_SYMBOL*  supplyLib = m_frame->GetLibSymbol( supplyId );
++
++        if( !supplyLib )
++            return fail( wxString::Format( _( "Power symbol %s could not be loaded." ), supplyId.GetUniStringLibId() ) );
++
++        supply = std::make_unique<SCH_SYMBOL>( *supplyLib, supplyId, &sheet, 1, 0, VECTOR2I( 0, 0 ),
++                                               &m_frame->Schematic() );
++        supply->SetRef( &sheet, refs.Next( "#PWR", 2 ) );
++    }
++
 +    const VECTOR2I nearOffset = nearPin ? nearPin->GetPosition() - part->GetPosition() : VECTOR2I( 0, 0 );
 +    const VECTOR2I farOffset = farPin ? farPin->GetPosition() - part->GetPosition() : VECTOR2I( 0, 0 );
-+    const int      railDrop = rail == "+3V3" ? -mm( 2.54 ) : mm( 2.54 );
++    const int      railDrop = fromAbove ? -mm( 2.54 ) : mm( 2.54 );
 +
 +    lap();
 +
@@ -5276,6 +5662,14 @@ index 00000000..53aa0f65
 +            if( !areaIsFree( *screen, wireBox( aSpot.origin + farOffset, aSpot.origin + farOffset
 +                                                                          + VECTOR2I( 0, railDrop ) ),
 +                             aRoom, nullptr ) )
++                return false;
++        }
++
++        if( supply )
++        {
++            supply->SetPosition( aSpot.wired );
++
++            if( !areaIsFree( *screen, supply->GetBodyBoundingBox(), aRoom, nullptr ) )
 +                return false;
 +        }
 +
@@ -5505,6 +5899,14 @@ index 00000000..53aa0f65
 +                            continue;
 +                    }
 +
++                    if( supply )
++                    {
++                        supply->SetPosition( end );
++
++                        if( !areaIsFree( *screen, supply->GetBodyBoundingBox(), ROOM::CLEAN, nullptr ) )
++                            continue;
++                    }
++
 +                    // The label must not sit on the part's own free pin either.
 +                    if( farPin && labelBox.Contains( spot.origin + farOffset ) )
 +                        continue;
@@ -5534,6 +5936,9 @@ index 00000000..53aa0f65
 +
 +    if( power )
 +        power->SetPosition( chosen.origin + farOffset + VECTOR2I( 0, railDrop ) );
++
++    if( supply )
++        supply->SetPosition( labelled ? stubEnd : chosen.wired );
 +
 +    msSearch = lap();
 +
@@ -5693,9 +6098,19 @@ index 00000000..53aa0f65
 +    for( auto& wire : wires )
 +        ordered.push_back( std::move( wire ) );
 +
-+    const bool viaPowerSymbol = labelled && netPower;
++    const bool viaPowerSymbol = labelled && ( netPower || supply );
 +
-+    if( viaPowerSymbol )
++    if( labelled && supply )
++    {
++        // The same rail at the part and at the pin joins them and powers both.
++        auto atPin = std::unique_ptr<SCH_SYMBOL>( static_cast<SCH_SYMBOL*>( supply->Duplicate( false ) ) );
++        atPin->SetRef( &sheet, refs.Next( "#PWR", 2 ) );
++        atPin->SetPosition( target );
++        netName = supply->GetValueProp();
++        ordered.push_back( std::move( supply ) );
++        ordered.push_back( std::move( atPin ) );
++    }
++    else if( viaPowerSymbol )
 +    {
 +        ordered.push_back( std::move( netPower ) );
 +    }
@@ -5721,6 +6136,9 @@ index 00000000..53aa0f65
 +        if( !targetNamed )
 +            ordered.push_back( makeLabel( target, dir < 0 ? SPIN_STYLE::LEFT : SPIN_STYLE::RIGHT ) );
 +    }
++
++    if( supply )
++        ordered.push_back( std::move( supply ) );
 +
 +    for( auto& junction : junctions )
 +        ordered.push_back( std::move( junction ) );
@@ -5752,6 +6170,54 @@ index 00000000..53aa0f65
 +}
 +
 +
++bool PIN_POINTER_PLACER::IsPowered( const SCH_PIN& aPin ) const
++{
++    const PIN_NET  net = netOfPin( m_frame->Schematic(), aPin, m_frame->GetCurrentSheet() );
++    const wxString bare = net.name.AfterLast( '/' );
++
++    for( const SCH_ITEM* item : net.items )
++    {
++        if( item->Type() != SCH_PIN_T )
++            continue;
++
++        const SCH_SYMBOL* source =
++                dynamic_cast<const SCH_SYMBOL*>( static_cast<const SCH_PIN*>( item )->GetParentSymbol() );
++
++        if( source && source->IsPower() && source->GetValueProp() == bare )
++            return true;
++    }
++
++    return false;
++}
++
++
++std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::PlanPower( const SCH_PIN& aTarget, const std::string& aRail,
++                                                                     wxString* aWhyNot ) const
++{
++    const SCH_SHEET_PATH& sheet = m_frame->GetCurrentSheet();
++    const LIB_ID          id( wxS( "power" ), wxString::FromUTF8( aRail ) );
++    LIB_SYMBOL*           lib = m_frame->GetLibSymbol( id );
++
++    if( !lib )
++    {
++        if( aWhyNot )
++            *aWhyNot = wxString::Format( _( "Power symbol %s could not be loaded." ), id.GetUniStringLibId() );
++
++        return nullptr;
++    }
++
++    REFERENCE_ALLOCATOR refs( m_frame );
++    auto symbol = std::make_unique<SCH_SYMBOL>( *lib, id, &sheet, 1, 0, aTarget.GetPosition(), &m_frame->Schematic() );
++    symbol->SetRef( &sheet, refs.Next( "#PWR", 2 ) );
++
++    auto plan = std::make_unique<PIN_POINTER_PLACEMENT>();
++    plan->items.push_back( std::move( symbol ) );
++    plan->summary = wxString::Format( wxS( "%s %s %s" ), wxString::FromUTF8( aRail ), _( "on pin" ),
++                                      aTarget.GetShownNumber() );
++    return plan;
++}
++
++
 +bool PIN_POINTER_PLACER::Commit( PIN_POINTER_PLACEMENT& aPlan ) const
 +{
 +    SCH_SCREEN* screen = m_frame->GetScreen();
@@ -5776,10 +6242,10 @@ index 00000000..53aa0f65
 +}
 diff --git a/eeschema/pin_pointer/pin_pointer_placer.h b/eeschema/pin_pointer/pin_pointer_placer.h
 new file mode 100644
-index 00000000..b41e843d
+index 00000000..2ad94a43
 --- /dev/null
 +++ b/eeschema/pin_pointer/pin_pointer_placer.h
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,86 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -5807,6 +6273,7 @@ index 00000000..b41e843d
 +#include <wx/string.h>
 +
 +#include <memory>
++#include <string>
 +#include <vector>
 +
 +class SCH_EDIT_FRAME;
@@ -5849,6 +6316,13 @@ index 00000000..b41e843d
 +     */
 +    std::unique_ptr<PIN_POINTER_PLACEMENT> Plan( const SCH_PIN& aTarget, const PP_SUGGESTION& aSuggestion,
 +                                                 wxString* aWhyNot = nullptr ) const;
++
++    /// A bare power symbol on a pin (the ground pins of a chip).
++    std::unique_ptr<PIN_POINTER_PLACEMENT> PlanPower( const SCH_PIN& aTarget, const std::string& aRail,
++                                                      wxString* aWhyNot = nullptr ) const;
++
++    /// True when the pin's net already carries a power symbol.
++    bool IsPowered( const SCH_PIN& aPin ) const;
 +
 +    /// Add every item of @a aPlan to the current sheet as ONE undoable step; @a aPlan is empty afterwards.
 +    bool Commit( PIN_POINTER_PLACEMENT& aPlan ) const;
@@ -6837,10 +7311,10 @@ index 30365cfe..954624f8 100644
          {
 diff --git a/eeschema/widgets/panel_pin_pointer.cpp b/eeschema/widgets/panel_pin_pointer.cpp
 new file mode 100644
-index 00000000..06e35e35
+index 00000000..da7b6818
 --- /dev/null
 +++ b/eeschema/widgets/panel_pin_pointer.cpp
-@@ -0,0 +1,557 @@
+@@ -0,0 +1,642 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -6864,15 +7338,15 @@ index 00000000..06e35e35
 +
 +#include <widgets/ui_common.h>
 +
-+#include <wx/button.h>
++#include <wx/checkbox.h>
 +#include <wx/sizer.h>
 +#include <wx/statline.h>
 +#include <wx/stattext.h>
-+#include <wx/tglbtn.h>
 +
 +wxDEFINE_EVENT( EVT_PIN_POINTER_ENABLE, wxCommandEvent );
 +wxDEFINE_EVENT( EVT_PIN_POINTER_ACCEPT, wxCommandEvent );
 +wxDEFINE_EVENT( EVT_PIN_POINTER_PREVIEW, wxCommandEvent );
++wxDEFINE_EVENT( EVT_PIN_POINTER_ESSENTIALS, wxCommandEvent );
 +
 +
 +namespace
@@ -7106,6 +7580,66 @@ index 00000000..06e35e35
 +};
 +
 +
++/**
++ * The one-click action under the suggestions.  Drawn like a suggestion row rather than as a native button: on GTK a
++ * button given a new label after it has been shown can stay blank, and this label carries a count that changes.
++ */
++class PIN_POINTER_ACTION : public wxPanel
++{
++public:
++    explicit PIN_POINTER_ACTION( wxWindow* aParent ) :
++            wxPanel( aParent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_SIMPLE )
++    {
++        m_label = new wxStaticText( this, wxID_ANY, wxEmptyString );
++        m_label->SetFont( GetFont().Bold() );
++
++        wxBoxSizer* outer = new wxBoxSizer( wxVERTICAL );
++        outer->Add( m_label, 0, wxALIGN_CENTER_HORIZONTAL | wxALL, 8 );
++        SetSizer( outer );
++
++        m_normal = GetBackgroundColour();
++        m_hover = wxSystemSettings::GetColour( wxSYS_COLOUR_HIGHLIGHT ).ChangeLightness( 170 );
++
++        for( wxWindow* window : std::initializer_list<wxWindow*>{ this, m_label } )
++        {
++            window->SetCursor( wxCursor( wxCURSOR_HAND ) );
++            window->Bind( wxEVT_ENTER_WINDOW, [this]( wxMouseEvent& ) { highlight( true ); } );
++            window->Bind( wxEVT_LEAVE_WINDOW,
++                          [this]( wxMouseEvent& )
++                          {
++                              highlight( GetScreenRect().Contains( wxGetMousePosition() ) );
++                          } );
++            window->Bind( wxEVT_LEFT_UP,
++                          [this]( wxMouseEvent& )
++                          {
++                              wxCommandEvent evt( EVT_PIN_POINTER_ESSENTIALS, GetId() );
++                              evt.SetEventObject( this );
++                              ProcessWindowEvent( evt );
++                          } );
++        }
++    }
++
++    void SetText( const wxString& aText, const wxString& aToolTip )
++    {
++        m_label->SetLabel( aText );
++        SetToolTip( aToolTip );
++        m_label->SetToolTip( aToolTip );
++        Layout();
++    }
++
++private:
++    void highlight( bool aOn )
++    {
++        SetBackgroundColour( aOn ? m_hover : m_normal );
++        Refresh();
++    }
++
++    wxStaticText* m_label;
++    wxColour      m_normal;
++    wxColour      m_hover;
++};
++
++
 +wxString PANEL_PIN_POINTER::FriendlyTitle( const PP_SUGGESTION& aSuggestion )
 +{
 +    wxString family = wxString::FromUTF8( aSuggestion.partOrFamily );
@@ -7154,7 +7688,9 @@ index 00000000..06e35e35
 +    wxStaticText* title = new wxStaticText( this, wxID_ANY, _( "Pin-Pointer" ) );
 +    title->SetFont( bold );
 +
-+    m_toggle = new wxToggleButton( this, wxID_ANY, _( "Off" ) );
++    // A check box, not a toggle button that renames itself: re-labelling a button from its own click left GTK no longer
++    // laying out the pane, so text that appeared afterwards stayed blank until the window was resized.
++    m_toggle = new wxCheckBox( this, wxID_ANY, _( "On" ) );
 +    m_toggle->SetToolTip( _( "Turn Pin-Pointer suggestions on or off" ) );
 +
 +    wxBoxSizer* header = new wxBoxSizer( wxHORIZONTAL );
@@ -7185,6 +7721,9 @@ index 00000000..06e35e35
 +    m_orderNote->SetForegroundColour( wxSystemSettings::GetColour( wxSYS_COLOUR_GRAYTEXT ) );
 +    m_orderNote->Hide();
 +
++    m_essentials = new PIN_POINTER_ACTION( this );
++    m_essentials->Hide();
++
 +    m_flagsTitle = new wxStaticText( this, wxID_ANY, _( "Warnings" ) );
 +    m_flagsTitle->SetFont( bold );
 +    m_flagsTitle->Hide();
@@ -7205,13 +7744,14 @@ index 00000000..06e35e35
 +    main->Add( m_messageLabel, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8 );
 +    main->Add( m_rowsSizer, 0, wxEXPAND | wxLEFT | wxRIGHT, 6 );
 +    main->Add( m_orderNote, 0, wxEXPAND | wxLEFT | wxRIGHT, 8 );
++    main->Add( m_essentials, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8 );
 +    main->Add( m_flagsTitle, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8 );
 +    main->Add( m_flagsText, 0, wxEXPAND | wxLEFT | wxRIGHT, 8 );
 +    main->AddStretchSpacer( 1 );
 +    main->Add( m_statusLabel, 0, wxEXPAND | wxALL, 8 );
 +    SetSizer( main );
 +
-+    m_toggle->Bind( wxEVT_TOGGLEBUTTON, &PANEL_PIN_POINTER::onToggle, this );
++    m_toggle->Bind( wxEVT_CHECKBOX, &PANEL_PIN_POINTER::onToggle, this );
 +    Bind( wxEVT_SIZE, &PANEL_PIN_POINTER::onSize, this );
 +
 +    SetSuggestionsEnabled( false );
@@ -7228,7 +7768,6 @@ index 00000000..06e35e35
 +void PANEL_PIN_POINTER::SetSuggestionsEnabled( bool aEnabled )
 +{
 +    m_toggle->SetValue( aEnabled );
-+    m_toggle->SetLabel( aEnabled ? _( "On" ) : _( "Off" ) );
 +}
 +
 +
@@ -7257,6 +7796,7 @@ index 00000000..06e35e35
 +        row->Hide();
 +
 +    m_orderNote->Hide();
++    m_essentials->Hide();
 +    m_flagsTitle->Hide();
 +    m_flagsText->Hide();
 +    rewrap();
@@ -7272,6 +7812,26 @@ index 00000000..06e35e35
 +wxString PANEL_PIN_POINTER::GetPinDetail() const
 +{
 +    return m_functionsLabel->GetLabel();
++}
++
++
++void PANEL_PIN_POINTER::SetEssentials( int aCount, const wxString& aDetails )
++{
++    if( aCount > 0 )
++    {
++        m_essentials->SetText( aCount == 1 ? wxString( _( "Wire the 1 missing essential" ) )
++                                           : wxString::Format( _( "Wire the %d essentials" ), aCount ),
++                               aDetails );
++    }
++
++    m_essentials->Show( aCount > 0 );
++    Layout();
++}
++
++
++wxPoint PANEL_PIN_POINTER::GetEssentialsCentre() const
++{
++    return m_essentials->GetScreenPosition() + wxPoint( m_essentials->GetSize().x / 2, m_essentials->GetSize().y / 2 );
 +}
 +
 +
@@ -7354,7 +7914,6 @@ index 00000000..06e35e35
 +void PANEL_PIN_POINTER::onToggle( wxCommandEvent& aEvent )
 +{
 +    bool on = m_toggle->GetValue();
-+    m_toggle->SetLabel( on ? _( "On" ) : _( "Off" ) );
 +
 +    wxCommandEvent evt( EVT_PIN_POINTER_ENABLE, GetId() );
 +    evt.SetEventObject( this );
@@ -7400,10 +7959,10 @@ index 00000000..06e35e35
 +}
 diff --git a/eeschema/widgets/panel_pin_pointer.h b/eeschema/widgets/panel_pin_pointer.h
 new file mode 100644
-index 00000000..455d401c
+index 00000000..bfbbbf41
 --- /dev/null
 +++ b/eeschema/widgets/panel_pin_pointer.h
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,119 @@
 +/*
 + * This program source code file is part of KiCad, a free EDA CAD application.
 + *
@@ -7434,8 +7993,9 @@ index 00000000..455d401c
 +#include <vector>
 +
 +class wxStaticText;
-+class wxToggleButton;
++class wxCheckBox;
 +class wxBoxSizer;
++class PIN_POINTER_ACTION;
 +class PIN_POINTER_SUGGESTION_ROW;
 +
 +/// AUI pane name of the Pin-Pointer panel.
@@ -7446,6 +8006,9 @@ index 00000000..455d401c
 +
 +/// Sent to the parent frame when the user picks a suggestion; GetInt() is its 0-based index.
 +wxDECLARE_EVENT( EVT_PIN_POINTER_ACCEPT, wxCommandEvent );
++
++/// Sent when the user asks for every essential part of the hovered chip.
++wxDECLARE_EVENT( EVT_PIN_POINTER_ESSENTIALS, wxCommandEvent );
 +
 +/// Sent while the pointer rests on a suggestion row; GetInt() is its 0-based index (shows its ghost on the canvas).
 +wxDECLARE_EVENT( EVT_PIN_POINTER_PREVIEW, wxCommandEvent );
@@ -7481,6 +8044,12 @@ index 00000000..455d401c
 +    wxString GetPinTitle() const;
 +    wxString GetPinDetail() const;
 +
++    /// Offer the chip's missing essential parts as one button; zero hides it.
++    void SetEssentials( int aCount, const wxString& aDetails );
++
++    /// Where the essentials button is on the screen (for the end-to-end checks, which click it).
++    wxPoint GetEssentialsCentre() const;
++
 +    /// Show suggestions and warnings for one hovered anchor-chip pin.
 +    void ShowResult( const PP_RESULT& aResult );
 +
@@ -7492,7 +8061,7 @@ index 00000000..455d401c
 +    void onSize( wxSizeEvent& aEvent );
 +    void rewrap();
 +
-+    wxToggleButton*                          m_toggle;
++    wxCheckBox*                              m_toggle;
 +    wxStaticText*                            m_pinLabel;
 +    wxStaticText*                            m_functionsLabel;
 +    wxStaticText*                            m_messageLabel;
@@ -7500,6 +8069,7 @@ index 00000000..455d401c
 +    wxStaticText*                            m_flagsText;
 +    wxStaticText*                            m_statusLabel;
 +    wxStaticText*                            m_orderNote;
++    PIN_POINTER_ACTION*                                m_essentials;
 +
 +    // Unwrapped copies of the wrapped labels.
 +    wxString                                 m_messageText;

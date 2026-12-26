@@ -29,3 +29,42 @@ expected_attachments:
     severity: warning
     source: "Hardware design with RP2040, Section 2.4"
     verified: false
+
+# What the chip needs to be powered and to start, wired by one click.  Values from the manufacturer's own
+# document named below (read 2026-12-26); crystals are left out because they span two pins.
+essentials_source: 'Raspberry Pi, Hardware design with RP2040: minimal design, decoupling and voltage regulator'
+essentials:
+- pins: [IOVDD]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  rail: +3V3
+  per_pin: true
+  why: 100 nF per supply pin
+- pins: [DVDD]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  rail: +1V1
+  per_pin: true
+  why: 100 nF per core supply pin
+- pins: [USB_VDD]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  rail: +3V3
+  why: USB supply
+- pins: [ADC_AVDD]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  rail: +3V3
+  why: ADC supply
+- pins: [VREG_VIN]
+  label: capacitor:bypass_to_gnd:1µF-10µF
+  value: 1uF
+  rail: +3V3
+  why: regulator input
+- pins: [VREG_VOUT]
+  label: capacitor:bypass_to_gnd:1µF-10µF
+  value: 1uF
+  rail: +1V1
+  why: regulator output
+- pins: [GND]
+  power: GND

@@ -20,7 +20,7 @@ expected_attachments:
     description: "100nF on NRST to GND"
     prevalence_expected: 0.75
     severity: warning
-    source: "STM32F1 Hardware Design Application Note AN4488"
+    source: "ST AN2586"
     verified: false
   - pin: BOOT0
     attachment: "resistor:pulldown:10k"
@@ -36,3 +36,44 @@ expected_attachments:
     severity: warning
     source: "STM32F1 Hardware Design Application Note"
     verified: false
+
+# What the chip needs to be powered and to start, wired by one click.  Values from the manufacturer's own
+# document named below (read 2026-12-26); crystals are left out because they span two pins.
+essentials_source: 'ST AN2586 (STM32F10xxx hardware development): power supply, reset and boot configuration'
+essentials:
+- pins: [NRST]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  why: capacitor on NRST
+- pins: [BOOT0]
+  label: resistor:pulldown:4.7k-10k
+  value: 10k
+  why: boot from flash
+- pins: [VDD]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  rail: +3V3
+  per_pin: true
+  why: 100 nF for each VDD pin
+- pins: [VDD]
+  label: capacitor:bypass_to_gnd:1µF-10µF
+  value: 10uF
+  rail: +3V3
+  why: one bulk capacitor (min 4.7 uF, typ. 10 uF)
+- pins: [VDDA]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  rail: +3V3
+  why: analog supply decoupling
+- pins: [VDDA]
+  label: capacitor:bypass_to_gnd:1µF-10µF
+  value: 1uF
+  rail: +3V3
+  why: analog supply decoupling
+- pins: [VBAT]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  rail: +3V3
+  why: VBAT tied to VDD without a battery
+- pins: [VSS, VSSA, GND]
+  power: GND

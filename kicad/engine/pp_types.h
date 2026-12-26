@@ -116,6 +116,27 @@ struct PP_SUGGESTION
     std::string valueBucket;
     std::string wiring;
     std::vector<PP_REASON> reasons;
+    std::string value;        ///< part value to use instead of the usual one for the label (essentials)
+    std::string supplyRail;   ///< rail the part's supply side connects to ("+3V3", "VCC"), empty for the default
+};
+
+/// What the essentials check needs to know about one physical pin of a chip (stacked pins count once).
+struct PP_PIN_FACTS
+{
+    std::string              pinKey;
+    std::string              name;        ///< the symbol's own pin name
+    std::vector<std::string> netLabels;   ///< parts already on this pin's net
+    bool                     powered = false;   ///< the net already carries a power symbol
+};
+
+/// One part (or power symbol) a chip cannot do without and does not have yet.
+struct PP_NEED
+{
+    size_t      pin = 0;      ///< index into the facts given to PP_RULES::Essentials
+    std::string label;        ///< empty for a bare power symbol
+    std::string value;
+    std::string rail;         ///< supply rail of the part, or the power symbol to add
+    std::string why;
 };
 
 struct PP_FLAG

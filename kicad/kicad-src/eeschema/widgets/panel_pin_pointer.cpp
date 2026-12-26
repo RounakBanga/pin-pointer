@@ -21,15 +21,15 @@
 
 #include <widgets/ui_common.h>
 
-#include <wx/button.h>
+#include <wx/checkbox.h>
 #include <wx/sizer.h>
 #include <wx/statline.h>
 #include <wx/stattext.h>
-#include <wx/tglbtn.h>
 
 wxDEFINE_EVENT( EVT_PIN_POINTER_ENABLE, wxCommandEvent );
 wxDEFINE_EVENT( EVT_PIN_POINTER_ACCEPT, wxCommandEvent );
 wxDEFINE_EVENT( EVT_PIN_POINTER_PREVIEW, wxCommandEvent );
+wxDEFINE_EVENT( EVT_PIN_POINTER_ESSENTIALS, wxCommandEvent );
 
 
 namespace
@@ -263,6 +263,66 @@ private:
 };
 
 
+/**
+ * The one-click action under the suggestions.  Drawn like a suggestion row rather than as a native button: on GTK a
+ * button given a new label after it has been shown can stay blank, and this label carries a count that changes.
+ */
+class PIN_POINTER_ACTION : public wxPanel
+{
+public:
+    explicit PIN_POINTER_ACTION( wxWindow* aParent ) :
+            wxPanel( aParent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_SIMPLE )
+    {
+        m_label = new wxStaticText( this, wxID_ANY, wxEmptyString );
+        m_label->SetFont( GetFont().Bold() );
+
+        wxBoxSizer* outer = new wxBoxSizer( wxVERTICAL );
+        outer->Add( m_label, 0, wxALIGN_CENTER_HORIZONTAL | wxALL, 8 );
+        SetSizer( outer );
+
+        m_normal = GetBackgroundColour();
+        m_hover = wxSystemSettings::GetColour( wxSYS_COLOUR_HIGHLIGHT ).ChangeLightness( 170 );
+
+        for( wxWindow* window : std::initializer_list<wxWindow*>{ this, m_label } )
+        {
+            window->SetCursor( wxCursor( wxCURSOR_HAND ) );
+            window->Bind( wxEVT_ENTER_WINDOW, [this]( wxMouseEvent& ) { highlight( true ); } );
+            window->Bind( wxEVT_LEAVE_WINDOW,
+                          [this]( wxMouseEvent& )
+                          {
+                              highlight( GetScreenRect().Contains( wxGetMousePosition() ) );
+                          } );
+            window->Bind( wxEVT_LEFT_UP,
+                          [this]( wxMouseEvent& )
+                          {
+                              wxCommandEvent evt( EVT_PIN_POINTER_ESSENTIALS, GetId() );
+                              evt.SetEventObject( this );
+                              ProcessWindowEvent( evt );
+                          } );
+        }
+    }
+
+    void SetText( const wxString& aText, const wxString& aToolTip )
+    {
+        m_label->SetLabel( aText );
+        SetToolTip( aToolTip );
+        m_label->SetToolTip( aToolTip );
+        Layout();
+    }
+
+private:
+    void highlight( bool aOn )
+    {
+        SetBackgroundColour( aOn ? m_hover : m_normal );
+        Refresh();
+    }
+
+    wxStaticText* m_label;
+    wxColour      m_normal;
+    wxColour      m_hover;
+};
+
+
 wxString PANEL_PIN_POINTER::FriendlyTitle( const PP_SUGGESTION& aSuggestion )
 {
     wxString family = wxString::FromUTF8( aSuggestion.partOrFamily );
@@ -311,7 +371,9 @@ PANEL_PIN_POINTER::PANEL_PIN_POINTER( wxWindow* aParent ) :
     wxStaticText* title = new wxStaticText( this, wxID_ANY, _( "Pin-Pointer" ) );
     title->SetFont( bold );
 
-    m_toggle = new wxToggleButton( this, wxID_ANY, _( "Off" ) );
+    // A check box, not a toggle button that renames itself: re-labelling a button from its own click left GTK no longer
+    // laying out the pane, so text that appeared afterwards stayed blank until the window was resized.
+    m_toggle = new wxCheckBox( this, wxID_ANY, _( "On" ) );
     m_toggle->SetToolTip( _( "Turn Pin-Pointer suggestions on or off" ) );
 
     wxBoxSizer* header = new wxBoxSizer( wxHORIZONTAL );
@@ -342,6 +404,9 @@ PANEL_PIN_POINTER::PANEL_PIN_POINTER( wxWindow* aParent ) :
     m_orderNote->SetForegroundColour( wxSystemSettings::GetColour( wxSYS_COLOUR_GRAYTEXT ) );
     m_orderNote->Hide();
 
+    m_essentials = new PIN_POINTER_ACTION( this );
+    m_essentials->Hide();
+
     m_flagsTitle = new wxStaticText( this, wxID_ANY, _( "Warnings" ) );
     m_flagsTitle->SetFont( bold );
     m_flagsTitle->Hide();
@@ -362,13 +427,14 @@ PANEL_PIN_POINTER::PANEL_PIN_POINTER( wxWindow* aParent ) :
     main->Add( m_messageLabel, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8 );
     main->Add( m_rowsSizer, 0, wxEXPAND | wxLEFT | wxRIGHT, 6 );
     main->Add( m_orderNote, 0, wxEXPAND | wxLEFT | wxRIGHT, 8 );
+    main->Add( m_essentials, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8 );
     main->Add( m_flagsTitle, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8 );
     main->Add( m_flagsText, 0, wxEXPAND | wxLEFT | wxRIGHT, 8 );
     main->AddStretchSpacer( 1 );
     main->Add( m_statusLabel, 0, wxEXPAND | wxALL, 8 );
     SetSizer( main );
 
-    m_toggle->Bind( wxEVT_TOGGLEBUTTON, &PANEL_PIN_POINTER::onToggle, this );
+    m_toggle->Bind( wxEVT_CHECKBOX, &PANEL_PIN_POINTER::onToggle, this );
     Bind( wxEVT_SIZE, &PANEL_PIN_POINTER::onSize, this );
 
     SetSuggestionsEnabled( false );
@@ -385,7 +451,6 @@ int PANEL_PIN_POINTER::GetMinDockWidth() const
 void PANEL_PIN_POINTER::SetSuggestionsEnabled( bool aEnabled )
 {
     m_toggle->SetValue( aEnabled );
-    m_toggle->SetLabel( aEnabled ? _( "On" ) : _( "Off" ) );
 }
 
 
@@ -414,6 +479,7 @@ void PANEL_PIN_POINTER::ShowIdle( const wxString& aMessage )
         row->Hide();
 
     m_orderNote->Hide();
+    m_essentials->Hide();
     m_flagsTitle->Hide();
     m_flagsText->Hide();
     rewrap();
@@ -429,6 +495,26 @@ wxString PANEL_PIN_POINTER::GetPinTitle() const
 wxString PANEL_PIN_POINTER::GetPinDetail() const
 {
     return m_functionsLabel->GetLabel();
+}
+
+
+void PANEL_PIN_POINTER::SetEssentials( int aCount, const wxString& aDetails )
+{
+    if( aCount > 0 )
+    {
+        m_essentials->SetText( aCount == 1 ? wxString( _( "Wire the 1 missing essential" ) )
+                                           : wxString::Format( _( "Wire the %d essentials" ), aCount ),
+                               aDetails );
+    }
+
+    m_essentials->Show( aCount > 0 );
+    Layout();
+}
+
+
+wxPoint PANEL_PIN_POINTER::GetEssentialsCentre() const
+{
+    return m_essentials->GetScreenPosition() + wxPoint( m_essentials->GetSize().x / 2, m_essentials->GetSize().y / 2 );
 }
 
 
@@ -511,7 +597,6 @@ void PANEL_PIN_POINTER::ShowResult( const PP_RESULT& aResult )
 void PANEL_PIN_POINTER::onToggle( wxCommandEvent& aEvent )
 {
     bool on = m_toggle->GetValue();
-    m_toggle->SetLabel( on ? _( "On" ) : _( "Off" ) );
 
     wxCommandEvent evt( EVT_PIN_POINTER_ENABLE, GetId() );
     evt.SetEventObject( this );

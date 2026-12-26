@@ -17,6 +17,8 @@ check them against the datasheet.
   designs"*. The first one is drawn on the sheet as a ghost.
 * **Press `1`, `2` or `3`** (or click the row). The part gets a reference, a value and a footprint, and is wired by KiCad
   itself. `Ctrl+Z` removes all of it.
+* **One click for the essentials.** *"Wire the 6 essentials"* adds the supply capacitors, reset and boot parts, power and
+  ground from the maker's own reference circuit. One `Ctrl+Z` takes them back. Crystals and memory chips are not included.
 * **Warnings** for what a chip usually has and yours does not: no pull-up on `EN`, no decoupling capacitor on the supply.
 * **Datasheet limits** where they matter: input-only pins are marked, and nothing is offered on the ESP32's flash pins.
 * **Local.** A C++ engine inside the editor; no network, no second program. A suggestion takes a few milliseconds.

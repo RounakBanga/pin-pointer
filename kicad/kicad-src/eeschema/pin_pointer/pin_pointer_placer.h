@@ -25,6 +25,7 @@
 #include <wx/string.h>
 
 #include <memory>
+#include <string>
 #include <vector>
 
 class SCH_EDIT_FRAME;
@@ -67,6 +68,13 @@ public:
      */
     std::unique_ptr<PIN_POINTER_PLACEMENT> Plan( const SCH_PIN& aTarget, const PP_SUGGESTION& aSuggestion,
                                                  wxString* aWhyNot = nullptr ) const;
+
+    /// A bare power symbol on a pin (the ground pins of a chip).
+    std::unique_ptr<PIN_POINTER_PLACEMENT> PlanPower( const SCH_PIN& aTarget, const std::string& aRail,
+                                                      wxString* aWhyNot = nullptr ) const;
+
+    /// True when the pin's net already carries a power symbol.
+    bool IsPowered( const SCH_PIN& aPin ) const;
 
     /// Add every item of @a aPlan to the current sheet as ONE undoable step; @a aPlan is empty afterwards.
     bool Commit( PIN_POINTER_PLACEMENT& aPlan ) const;

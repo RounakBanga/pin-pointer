@@ -36,6 +36,7 @@ class SCH_EDIT_FRAME;
 class PANEL_PIN_POINTER;
 class SCH_COLLECTOR;
 class SCH_PIN;
+class SCH_SYMBOL;
 class PIN_POINTER_QUERY_BUILDER;
 struct PIN_POINTER_PLACEMENT;
 
@@ -84,6 +85,14 @@ public:
      */
     bool AcceptSuggestion( int aIndex );
 
+    /**
+     * Add every part and power symbol the hovered chip cannot do without and does not have yet, as one undoable
+     * step (knowledge/chips: values from each manufacturer's own reference circuit).
+     *
+     * @return the number of parts and symbols added.
+     */
+    int AddEssentials();
+
     /// Remove the ghost and forget the pin the suggestions were for (Escape).
     void Dismiss();
 
@@ -103,6 +112,16 @@ private:
     /// Rebuild KiCad's connection index if it does not know @a aPin (seen right after opening an older file).
     void ensureConnectivity( const SCH_PIN& aPin );
 
+    /// The missing essentials of one chip, each with the number of the pin it goes on.
+    std::vector<std::pair<PP_NEED, wxString>> missingEssentials( SCH_SYMBOL& aChip );
+
+    /// Tell the panel how many essentials the chip of the hovered pin still lacks.
+    void showEssentials( SCH_SYMBOL& aChip );
+
+    void onEssentialsEvent( wxCommandEvent& aEvent );
+
+    /// Fold the last @a aCount undo steps into one.
+    void mergeUndoSteps( int aCount );
     void onAcceptEvent( wxCommandEvent& aEvent );
     void onPreviewEvent( wxCommandEvent& aEvent );
 

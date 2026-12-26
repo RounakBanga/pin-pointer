@@ -44,6 +44,13 @@ def _rules(root: Path) -> list[dict[str, Any]]:
                      "description": c.get("description", "")}
                     for c in data.get("constraints", [])
                 ],
+                "essentials_source": data.get("essentials_source", ""),
+                "essentials": [
+                    {"pins": [str(x) for x in e.get("pins", [])], "label": e.get("label", ""), "value": str(e.get("value", "")),
+                     "rail": e.get("rail", ""), "per_pin": bool(e.get("per_pin", False)), "power": e.get("power", ""),
+                     "why": e.get("why", "")}
+                    for e in data.get("essentials", [])
+                ],
                 "expected_attachments": [
                     {
                         "pin": e.get("pin", ""),

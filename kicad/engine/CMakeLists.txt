@@ -52,6 +52,9 @@ if( PP_STANDALONE )
     add_executable( pp_corpus_sweep tests/corpus_sweep.cpp )
     target_link_libraries( pp_corpus_sweep PRIVATE pinpointer_engine )
 
+    add_executable( pp_test_essentials tests/test_essentials.cpp )
+    target_link_libraries( pp_test_essentials PRIVATE pinpointer_engine )
+
     add_executable( pp_fuzz_queries tests/fuzz_queries.cpp )
     target_link_libraries( pp_fuzz_queries PRIVATE pinpointer_engine )
 
@@ -69,5 +72,6 @@ if( PP_STANDALONE )
     if( PP_CONTEXT_MODEL_FILE )
         add_test( NAME pp_context_parity
                   COMMAND pp_corpus_sweep ${PP_CONTEXT_MODEL_FILE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden_v3/cases.ndjson )
+        add_test( NAME pp_essentials COMMAND pp_test_essentials ${PP_CONTEXT_MODEL_FILE} )
     endif()
 endif()

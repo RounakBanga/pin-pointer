@@ -77,8 +77,8 @@ expected_attachments:
     source: "ESP32 Hardware Design Guidelines, Section 2.3"
     verified: false
   - pin: EN
-    attachment: "capacitor:bypass_to_gnd:100nF"
-    description: "100nF (or 1µF) capacitor on EN to GND for noise filtering"
+    attachment: "capacitor:bypass_to_gnd:1µF"
+    description: "1µF capacitor on EN to GND (RC delay with the 10k pull-up)"
     prevalence_expected: 0.60
     severity: info
     source: "ESP32 Hardware Design Guidelines, Section 2.3"
@@ -103,3 +103,33 @@ notes:
   - "ADC2 channels unusable while Wi-Fi is active"
   - "DAC available only on GPIO25 and GPIO26"
   - "I2S/SPI/UART/I2C routable via GPIO matrix (but not to input-only pins)"
+
+# What the chip needs to be powered and to start, wired by one click.  Values from the manufacturer's own
+# document named below (read 2026-12-26); crystals are left out because they span two pins.
+essentials_source: ESP32-WROOM-32 datasheet v3.8, section 8, Figure 6 (peripheral schematic) and its RC-delay note
+essentials:
+- pins: [EN]
+  label: capacitor:bypass_to_gnd:1µF-10µF
+  value: 1uF
+  why: RC delay on EN, capacitor
+- pins: [EN]
+  label: resistor:pullup:4.7k-10k
+  value: 10k
+  rail: +3V3
+  why: RC delay on EN, resistor
+- pins: [VDD, 3V3]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  rail: +3V3
+  why: decoupling
+- pins: [VDD, 3V3]
+  label: capacitor:bypass_to_gnd:1µF-10µF
+  value: 10uF
+  rail: +3V3
+  why: bulk supply capacitor
+- pins: [GPIO0]
+  label: switch:boot_select
+  value: BOOT
+  why: 'boot option: pull IO0 low to download'
+- pins: [GND]
+  power: GND

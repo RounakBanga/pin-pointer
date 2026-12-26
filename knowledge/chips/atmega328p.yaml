@@ -54,3 +54,30 @@ expected_attachments:
     severity: info
     source: "ATmega328P Datasheet, Section 24.5.2"
     verified: false
+
+# What the chip needs to be powered and to start, wired by one click.  Values from the manufacturer's own
+# document named below (read 2026-12-26); crystals are left out because they span two pins.
+essentials_source: 'Microchip AN2519 (AVR hardware design considerations): power supply and reset'
+essentials:
+- pins: [RESET, PC6]
+  label: resistor:pullup:4.7k-10k
+  value: 10k
+  rail: VCC
+  why: reset pull-up, 10 k or more
+- pins: [VCC]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  rail: VCC
+  per_pin: true
+  why: one capacitor for every supply pin pair
+- pins: [AVCC]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  rail: VCC
+  why: analog supply decoupled separately
+- pins: [AREF]
+  label: capacitor:bypass_to_gnd:100nF-1µF
+  value: 100nF
+  why: AREF decoupling
+- pins: [GND]
+  power: GND

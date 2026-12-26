@@ -81,6 +81,26 @@ The numbers in this section were computed after it, with each input read twice a
 | On a nearly empty sheet the order is no worse than plain counting | validation, sparse condition, rule written first | no: same author, validation only | simulated by dropping parts at random |
 | Users find it useful | **not measured** | - | a usability study needs participants (`docs/EVAL_PROTOCOL.md`, section 6 of the plan) |
 
+## One-click essentials (2026-12-26)
+Each chip's support parts were transcribed into `knowledge/chips/*.yaml` (`essentials:`) from the maker's own documents,
+named in each file. Reading them showed two of the older rules were wrong for the ESP32 module (100 nF on `EN` where the
+reference circuit has 1 uF, and one supply capacitor where it has two).
+
+`kicad/tests/e2e/essentials_check.py` opens a bare sheet for each chip, clicks the button, saves, and checks KiCad's netlist:
+
+| Chip | Essentials placed | Netlist matches the list | One Undo restores the bare netlist |
+|---|---|---|---|
+| ESP32-WROOM-32 | 6 of 6 | yes | yes |
+| STM32F103 | 11 of 11 | yes | yes |
+| ATmega328P | 5 of 5 | yes | yes |
+| RP2040 | 7 of 7 | yes | yes |
+| AMS1117 | 3 of 3 | yes | yes |
+
+**What this does not show.** The netlist check proves the parts are connected as the list says, not that the list is right:
+one person transcribed it and nobody has reviewed it. It runs on bare sheets only (on a partly wired ESP32 sheet the
+count on the button fell as parts were placed by hand, but no netlist was checked there). Crystals, the RP2040's flash and
+USB parts are left out. No board has been built from the result.
+
 ## Round of 2026-12-06: the protocol, the external set and the candidates
 
 **External set** (`data/external/MANIFEST.json`, sha256 of the event file committed): 467 designs, 441 repositories, 40,145

@@ -138,6 +138,15 @@ std::unique_ptr<PP_MODEL> PP_MODEL::LoadString( const std::string& aJson, std::s
             rules.expected.push_back( std::move( exp ) );
         }
 
+        rules.essentialsSource = r.value( "essentials_source", "" );
+
+        for( const json& e : r.value( "essentials", json::array() ) )
+        {
+            rules.essentials.push_back( { e.value( "pins", std::vector<std::string>() ), e.value( "label", "" ),
+                                          e.value( "value", "" ), e.value( "rail", "" ), e.value( "per_pin", false ),
+                                          e.value( "power", "" ), e.value( "why", "" ) } );
+        }
+
         model->rules.SetChip( r.value( "chip_key", "" ), std::move( rules ) );
     }
 

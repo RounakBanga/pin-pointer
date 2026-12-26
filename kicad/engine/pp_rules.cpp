@@ -123,6 +123,92 @@ PP_RULES::CHECK PP_RULES::CheckPinConstraints( const std::string& aChipKey, cons
 }
 
 
+std::string PP_RULES::EssentialsSource( const std::string& aChipKey ) const
+{
+    auto it = m_chips.find( aChipKey );
+    return it == m_chips.end() ? std::string() : it->second.essentialsSource;
+}
+
+
+std::vector<PP_NEED> PP_RULES::Essentials( const std::string& aChipKey, const std::vector<PP_PIN_FACTS>& aPins ) const
+{
+    std::vector<PP_NEED> needs;
+    auto                 chip = m_chips.find( aChipKey );
+
+    if( chip == m_chips.end() )
+        return needs;
+
+    auto familyRole = []( const std::string& aLabel )
+    {
+        std::vector<std::string> parts = PP_TEXT::Split( aLabel, ':' );
+        return parts.size() > 1 ? parts[0] + ":" + parts[1] : parts[0];
+    };
+
+    auto named = []( const ESSENTIAL& aItem, const PP_PIN_FACTS& aPin )
+    {
+        return std::find( aItem.pins.begin(), aItem.pins.end(), aPin.pinKey ) != aItem.pins.end()
+               || std::find( aItem.pins.begin(), aItem.pins.end(), aPin.name ) != aItem.pins.end();
+    };
+
+    const std::vector<ESSENTIAL>& items = chip->second.essentials;
+
+    for( const ESSENTIAL& item : items )
+    {
+        // Two capacitors of different size on one pin are two needs: match the size then, only the kind otherwise.
+        bool sized = false;
+
+        for( const ESSENTIAL& other : items )
+        {
+            sized = sized || ( &other != &item && other.pins == item.pins && !other.label.empty()
+                               && familyRole( other.label ) == familyRole( item.label ) );
+        }
+
+        auto has = [&]( const PP_PIN_FACTS& aPin )
+        {
+            if( !item.power.empty() )
+                return aPin.powered;
+
+            for( const std::string& label : aPin.netLabels )
+            {
+                if( sized ? label == item.label : familyRole( label ) == familyRole( item.label ) )
+                    return true;
+            }
+
+            return false;
+        };
+
+        std::vector<size_t> pins;
+
+        for( size_t i = 0; i < aPins.size(); ++i )
+        {
+            if( named( item, aPins[i] ) )
+                pins.push_back( i );
+        }
+
+        if( pins.empty() )
+            continue;
+
+        const bool everyPin = item.perPin || !item.power.empty();
+
+        if( !everyPin && std::any_of( pins.begin(), pins.end(), [&]( size_t i ) { return has( aPins[i] ); } ) )
+            continue;
+
+        for( size_t i : pins )
+        {
+            if( !everyPin || !has( aPins[i] ) )
+            {
+                needs.push_back( { i, item.label, item.value, item.power.empty() ? item.rail : item.power, item.why } );
+
+                if( !everyPin )
+                    break;
+            }
+        }
+    }
+
+    return needs;
+}
+
+
 std::vector<std::string> PP_RULES::PinWarnings( const std::string& aChipKey, const std::string& aPinKey ) const
 {
     std::vector<std::string> warnings;

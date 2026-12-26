@@ -28,8 +28,9 @@
 #include <vector>
 
 class wxStaticText;
-class wxToggleButton;
+class wxCheckBox;
 class wxBoxSizer;
+class PIN_POINTER_ACTION;
 class PIN_POINTER_SUGGESTION_ROW;
 
 /// AUI pane name of the Pin-Pointer panel.
@@ -40,6 +41,9 @@ wxDECLARE_EVENT( EVT_PIN_POINTER_ENABLE, wxCommandEvent );
 
 /// Sent to the parent frame when the user picks a suggestion; GetInt() is its 0-based index.
 wxDECLARE_EVENT( EVT_PIN_POINTER_ACCEPT, wxCommandEvent );
+
+/// Sent when the user asks for every essential part of the hovered chip.
+wxDECLARE_EVENT( EVT_PIN_POINTER_ESSENTIALS, wxCommandEvent );
 
 /// Sent while the pointer rests on a suggestion row; GetInt() is its 0-based index (shows its ghost on the canvas).
 wxDECLARE_EVENT( EVT_PIN_POINTER_PREVIEW, wxCommandEvent );
@@ -75,6 +79,12 @@ public:
     wxString GetPinTitle() const;
     wxString GetPinDetail() const;
 
+    /// Offer the chip's missing essential parts as one button; zero hides it.
+    void SetEssentials( int aCount, const wxString& aDetails );
+
+    /// Where the essentials button is on the screen (for the end-to-end checks, which click it).
+    wxPoint GetEssentialsCentre() const;
+
     /// Show suggestions and warnings for one hovered anchor-chip pin.
     void ShowResult( const PP_RESULT& aResult );
 
@@ -86,7 +96,7 @@ private:
     void onSize( wxSizeEvent& aEvent );
     void rewrap();
 
-    wxToggleButton*                          m_toggle;
+    wxCheckBox*                              m_toggle;
     wxStaticText*                            m_pinLabel;
     wxStaticText*                            m_functionsLabel;
     wxStaticText*                            m_messageLabel;
@@ -94,6 +104,7 @@ private:
     wxStaticText*                            m_flagsText;
     wxStaticText*                            m_statusLabel;
     wxStaticText*                            m_orderNote;
+    PIN_POINTER_ACTION*                                m_essentials;
 
     // Unwrapped copies of the wrapped labels.
     wxString                                 m_messageText;

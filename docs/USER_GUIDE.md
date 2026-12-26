@@ -13,8 +13,8 @@ always check them against the datasheet.
 | Where | How |
 |---|---|
 | Keyboard | `Ctrl+Shift+P` |
-| Menu | View → Panels → Pin-Pointer (shows or hides the panel); the **On/Off** switch at the top of the panel turns the feature on |
-| Panel | The On/Off toggle at the top. The choice is remembered between sessions. |
+| Menu | View → Panels → Pin-Pointer (shows or hides the panel); the **On** checkbox at the top of the panel turns the feature on |
+| Panel | The **On** checkbox at the top. The choice is remembered between sessions. |
 
 While it is **Off** the editor does no Pin-Pointer work at all.
 
@@ -37,7 +37,19 @@ While it is **Off** the editor does no Pin-Pointer work at all.
 4. **Esc** dismisses the ghost. **Ctrl+Z** removes a placed suggestion in one step (part, wires, supply symbol and
    junction together).
 
-Pin-Pointer never changes the schematic until you place a suggestion, and never opens a dialog.
+Pin-Pointer never changes the schematic until you place a suggestion or click the button below, and never opens a dialog.
+
+### Wire the essentials
+
+While a chip is missing support parts, a button under the suggestions reads **Wire the N essentials**. One click adds them
+all, and one **Ctrl+Z** takes them all back. Point at the button to see the list and the documents it comes from.
+
+The list does not come from the statistics. It is each maker's reference circuit: supply capacitors, reset and boot parts,
+the power and ground connections, with their values (for the ESP32 module: 10k and 1uF on EN, 0.1uF and 10uF on the
+supply, a boot button on IO0, ground). N counts only what your sheet does not have yet.
+
+**Not included:** crystals and their capacitors, the RP2040's flash memory, USB connectors and protection. A board with
+only these essentials is not necessarily a working board. Check the values against the datasheet for your design.
 
 ### What gets placed
 
@@ -72,7 +84,7 @@ distribution KiCad, and it keeps its own settings if you point `KICAD_CONFIG_HOM
 ## Limits (honest list)
 
 * Only the five anchor chips above are recognised.
-* Top-3 accuracy on unseen repositories is about 48 % (see `docs/RESULTS.md`): the right answer is in the three rows
+* Top-3 accuracy on unseen repositories is about one half (see `docs/RESULTS.md`): the right answer is in the three rows
   roughly every other time.
 * The first hover of a session loads the model (about 20 ms); later hovers take about 2 ms.
 * Some suggestions are a specific module or IC by part name; they can only be placed if a symbol of that name is in the

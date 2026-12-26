@@ -430,7 +430,12 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     if( !libSymbol )
         return fail( wxString::Format( _( "Symbol %s could not be loaded." ), libId.GetUniStringLibId() ) );
 
-    const std::string rail = info.shape == PART_SHAPE::TRANSISTOR ? "GND" : railForRole( aSuggestion.role );
+    std::string rail = info.shape == PART_SHAPE::TRANSISTOR ? "GND" : railForRole( aSuggestion.role );
+    const bool  fromAbove = rail == "+3V3";   // a pull-up hangs from its rail
+
+    // The essentials name the rail their chip uses (VCC on an ATmega, not +3V3).
+    if( fromAbove && !aSuggestion.supplyRail.empty() )
+        rail = aSuggestion.supplyRail;
     LIB_SYMBOL*       railLib = nullptr;
     LIB_ID            railId;
 
@@ -481,6 +486,9 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     const char* modal = modalValue( aSuggestion.cand.label );
     wxString    value = modal ? wxString::FromUTF8( modal ) : wxString::FromUTF8( info.value );
 
+    if( !aSuggestion.value.empty() )
+        value = wxString::FromUTF8( aSuggestion.value );
+
     if( info.shape != PART_SHAPE::LIBRARY_PART )
     {
         part->SetValueFieldText( value );
@@ -525,8 +533,8 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
         SCH_PIN* bottom = extremePin( *part, sheet, true, true );
 
         // A pull-up hangs from +3V3 above it: its lower pin meets the chip.  Everything else hangs down.
-        nearPin = rail == "+3V3" ? bottom : top;
-        farPin = rail == "+3V3" ? top : bottom;
+        nearPin = fromAbove ? bottom : top;
+        farPin = fromAbove ? top : bottom;
         break;
     }
     case PART_SHAPE::HORIZONTAL_TWO_PIN:
@@ -559,9 +567,24 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
         power->SetRef( &sheet, refs.Next( "#PWR", 2 ) );
     }
 
+    std::unique_ptr<SCH_SYMBOL> supply;   ///< sits on the part's chip-side pin and powers pin and part
+
+    if( !aSuggestion.supplyRail.empty() && !fromAbove && nearPin && !IsPowered( aTarget ) )
+    {
+        const LIB_ID supplyId( wxS( "power" ), wxString::FromUTF8( aSuggestion.supplyRail ) );
+        LIB_SYMBOL*  supplyLib = m_frame->GetLibSymbol( supplyId );
+
+        if( !supplyLib )
+            return fail( wxString::Format( _( "Power symbol %s could not be loaded." ), supplyId.GetUniStringLibId() ) );
+
+        supply = std::make_unique<SCH_SYMBOL>( *supplyLib, supplyId, &sheet, 1, 0, VECTOR2I( 0, 0 ),
+                                               &m_frame->Schematic() );
+        supply->SetRef( &sheet, refs.Next( "#PWR", 2 ) );
+    }
+
     const VECTOR2I nearOffset = nearPin ? nearPin->GetPosition() - part->GetPosition() : VECTOR2I( 0, 0 );
     const VECTOR2I farOffset = farPin ? farPin->GetPosition() - part->GetPosition() : VECTOR2I( 0, 0 );
-    const int      railDrop = rail == "+3V3" ? -mm( 2.54 ) : mm( 2.54 );
+    const int      railDrop = fromAbove ? -mm( 2.54 ) : mm( 2.54 );
 
     lap();
 
@@ -624,6 +647,14 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
             if( !areaIsFree( *screen, wireBox( aSpot.origin + farOffset, aSpot.origin + farOffset
                                                                           + VECTOR2I( 0, railDrop ) ),
                              aRoom, nullptr ) )
+                return false;
+        }
+
+        if( supply )
+        {
+            supply->SetPosition( aSpot.wired );
+
+            if( !areaIsFree( *screen, supply->GetBodyBoundingBox(), aRoom, nullptr ) )
                 return false;
         }
 
@@ -853,6 +884,14 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
                             continue;
                     }
 
+                    if( supply )
+                    {
+                        supply->SetPosition( end );
+
+                        if( !areaIsFree( *screen, supply->GetBodyBoundingBox(), ROOM::CLEAN, nullptr ) )
+                            continue;
+                    }
+
                     // The label must not sit on the part's own free pin either.
                     if( farPin && labelBox.Contains( spot.origin + farOffset ) )
                         continue;
@@ -882,6 +921,9 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
 
     if( power )
         power->SetPosition( chosen.origin + farOffset + VECTOR2I( 0, railDrop ) );
+
+    if( supply )
+        supply->SetPosition( labelled ? stubEnd : chosen.wired );
 
     msSearch = lap();
 
@@ -1041,9 +1083,19 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     for( auto& wire : wires )
         ordered.push_back( std::move( wire ) );
 
-    const bool viaPowerSymbol = labelled && netPower;
+    const bool viaPowerSymbol = labelled && ( netPower || supply );
 
-    if( viaPowerSymbol )
+    if( labelled && supply )
+    {
+        // The same rail at the part and at the pin joins them and powers both.
+        auto atPin = std::unique_ptr<SCH_SYMBOL>( static_cast<SCH_SYMBOL*>( supply->Duplicate( false ) ) );
+        atPin->SetRef( &sheet, refs.Next( "#PWR", 2 ) );
+        atPin->SetPosition( target );
+        netName = supply->GetValueProp();
+        ordered.push_back( std::move( supply ) );
+        ordered.push_back( std::move( atPin ) );
+    }
+    else if( viaPowerSymbol )
     {
         ordered.push_back( std::move( netPower ) );
     }
@@ -1069,6 +1121,9 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
         if( !targetNamed )
             ordered.push_back( makeLabel( target, dir < 0 ? SPIN_STYLE::LEFT : SPIN_STYLE::RIGHT ) );
     }
+
+    if( supply )
+        ordered.push_back( std::move( supply ) );
 
     for( auto& junction : junctions )
         ordered.push_back( std::move( junction ) );
@@ -1096,6 +1151,54 @@ std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::Plan( const SCH_PIN& 
     else if( labelled )
         plan->summary += wxString::Format( wxS( " %s %s" ), _( "via label" ), netName );
 
+    return plan;
+}
+
+
+bool PIN_POINTER_PLACER::IsPowered( const SCH_PIN& aPin ) const
+{
+    const PIN_NET  net = netOfPin( m_frame->Schematic(), aPin, m_frame->GetCurrentSheet() );
+    const wxString bare = net.name.AfterLast( '/' );
+
+    for( const SCH_ITEM* item : net.items )
+    {
+        if( item->Type() != SCH_PIN_T )
+            continue;
+
+        const SCH_SYMBOL* source =
+                dynamic_cast<const SCH_SYMBOL*>( static_cast<const SCH_PIN*>( item )->GetParentSymbol() );
+
+        if( source && source->IsPower() && source->GetValueProp() == bare )
+            return true;
+    }
+
+    return false;
+}
+
+
+std::unique_ptr<PIN_POINTER_PLACEMENT> PIN_POINTER_PLACER::PlanPower( const SCH_PIN& aTarget, const std::string& aRail,
+                                                                     wxString* aWhyNot ) const
+{
+    const SCH_SHEET_PATH& sheet = m_frame->GetCurrentSheet();
+    const LIB_ID          id( wxS( "power" ), wxString::FromUTF8( aRail ) );
+    LIB_SYMBOL*           lib = m_frame->GetLibSymbol( id );
+
+    if( !lib )
+    {
+        if( aWhyNot )
+            *aWhyNot = wxString::Format( _( "Power symbol %s could not be loaded." ), id.GetUniStringLibId() );
+
+        return nullptr;
+    }
+
+    REFERENCE_ALLOCATOR refs( m_frame );
+    auto symbol = std::make_unique<SCH_SYMBOL>( *lib, id, &sheet, 1, 0, aTarget.GetPosition(), &m_frame->Schematic() );
+    symbol->SetRef( &sheet, refs.Next( "#PWR", 2 ) );
+
+    auto plan = std::make_unique<PIN_POINTER_PLACEMENT>();
+    plan->items.push_back( std::move( symbol ) );
+    plan->summary = wxString::Format( wxS( "%s %s %s" ), wxString::FromUTF8( aRail ), _( "on pin" ),
+                                      aTarget.GetShownNumber() );
     return plan;
 }
 
